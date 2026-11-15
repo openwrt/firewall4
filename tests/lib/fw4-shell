@@ -14,6 +14,8 @@
 #                  update returns for a changed table
 #   nft_fails      let nft refuse the next ruleset or transaction
 #   var_full       let /var be full for the next output of utpl
+#   hotplug <var=value>...
+#                  run the interface hotplug script
 #   calls          print the log and clear it
 
 export T=$(mktemp -d)
@@ -26,6 +28,10 @@ stub() {
 }
 
 stub flock 'exit 0'
+stub ubus 'exit 0'
+stub jsonfilter 'exit 0'
+stub firewall-init 'exit 0'
+stub logger 'echo "logger $*" >>"$T/calls"'
 stub utpl '
 echo "utpl ACTION=$ACTION" >>"$T/calls"
 rc=$(cat "$T/rc.$ACTION" 2>/dev/null || echo 0)
@@ -70,6 +76,7 @@ esac'
 
 sed -e "1s|.*|#!/usr/bin/env bash|" -e "s|/var/run|$T/run|g" root/sbin/fw4 >"$T/bin/fw4"
 chmod +x "$T/bin/fw4"
+sed -e "s|/etc/init.d/firewall|firewall-init|g" root/etc/hotplug.d/iface/20-firewall >"$T/20-firewall"
 
 PATH="$T/bin:$PATH"
 : >"$T/sets"
@@ -100,6 +107,10 @@ nft_fails() {
 
 var_full() {
 	touch "$T/var_full"
+}
+
+hotplug() {
+	( export "$@"; . "$T/20-firewall" )
 }
 
 calls() {

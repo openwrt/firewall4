@@ -1,0 +1,102 @@
+Testing that the interface hotplug script runs "fw4 update" for an ifupdate,
+which reloads the firewall from its one rendering of the ruleset only if a
+refresh does not vouch for the loaded ruleset, and that the script reloads
+whenever the update fails. An ifup and a changed route always reload, which
+ends the flows offloaded with the old PPPoE session or gateway.
+
+-- Testcase --
+{%
+	print(mocklib.run(`tests/lib/fw4-shell ${MOCK_SEARCH_PATH[0]}/scenario.sh`));
+%}
+-- End --
+
+-- File scenario.sh --
+event() {
+	echo "$1:"
+	shift
+	hotplug "$@"
+	calls | grep -v "ACTION=network"
+}
+
+table "table inet fw4 { loaded }"
+fw4 -q start
+calls >/dev/null
+
+event "lease renewed" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1
+
+answer update 2
+event "another ruleset to load" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_ADDRESSES=1
+answer update 0
+
+event "interface back up" ACTION=ifup INTERFACE=wan DEVICE=eth1
+event "another gateway" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1 IFUPDATE_ROUTES=1
+event "only another gateway" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_ROUTES=1
+event "only another prefix" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_PREFIXES=1
+
+table
+event "table gone" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1
+
+table "table inet fw4 { loaded }"
+nft_fails
+fw4 -q reload
+calls >/dev/null
+event "after nft refused a ruleset" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1
+
+answer update 0 'add flowtable inet fw4 ft { devices = { "wlan0" }; }'
+nft_fails
+event "nft refused the update" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1
+answer update 0
+
+fw4 -q stop
+calls >/dev/null
+event "no ruleset loaded" ACTION=ifup INTERFACE=wan DEVICE=eth1
+
+event "interface down" ACTION=ifdown INTERFACE=wan DEVICE=eth1
+-- End --
+
+-- Expect stdout --
+lease renewed:
+utpl ACTION=update
+nft loads <>
+another ruleset to load:
+utpl ACTION=update
+nft loads <table inet fw4 { rendered }>
+utpl ACTION=includes
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+interface back up:
+logger -t firewall Reloading firewall due to ifup of wan (eth1)
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+another gateway:
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+only another gateway:
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+only another prefix:
+table gone:
+utpl ACTION=update
+nft loads <table inet fw4 { rendered }>
+utpl ACTION=includes
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+after nft refused a ruleset:
+utpl ACTION=update
+nft loads <table inet fw4 { rendered }>
+utpl ACTION=includes
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+nft refused the update:
+utpl ACTION=update
+nft loads <add flowtable inet fw4 ft { devices = { "wlan0" }; }>
+logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+no ruleset loaded:
+logger -t firewall Reloading firewall due to ifup of wan (eth1)
+interface down:
+-- End --
