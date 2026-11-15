@@ -1,0 +1,154 @@
+Testing that an update that loads a ruleset replaces the flowtable when
+its hardware offload flag changes, which the kernel refuses in place.
+
+-- Testcase --
+{%
+	let main = "./root/usr/share/firewall4/main.uc";
+
+	// load the ruleset, then let the fixtures below after/ take effect
+	render(() => include(main, {
+		getenv: (name) => (name == 'ACTION') ? 'start' : null
+	}));
+
+	unshift(MOCK_SEARCH_PATH, `${MOCK_SEARCH_PATH[0]}/after`);
+
+	let code;
+	let ruleset = render(() => include(main, {
+		getenv: (name) => ({ ACTION: 'update', CHANGED: '1' })[name],
+		exit: (rc) => code = rc
+	}));
+
+	// the statements on the flowtable
+	print(substr(ruleset, 0, index(ruleset, "\t#\n\t# Defines")));
+	print(`exit ${code}\n`);
+%}
+-- End --
+
+-- File fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt --
+{"nftables": [{"metainfo": {"version": "1.0.9", "release_name": "Old Doc Yak #3", "json_schema_version": 1}}, {"flowtable": {"family": "inet", "name": "ft", "table": "fw4", "handle": 1, "hook": "ingress", "prio": 0, "dev": ["eth0", "eth1"]}}]}
+-- End --
+
+-- File fs/open~_var_run_fw4_state.txt --
+null
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"defaults": [
+		{
+			"flow_offloading": "1",
+			"flow_offloading_hw": "1"
+		}
+	],
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"auto_helper": 0
+		},
+		{
+			"name": "wan",
+			"network": "wan",
+			"masq": "1",
+			"auto_helper": 0
+		}
+	]
+}
+-- End --
+
+-- File ubus/network.interface~dump.json --
+{
+	"interface": [
+		{
+			"interface": "lan",
+			"up": true,
+			"l3_device": "br-lan",
+			"proto": "static",
+			"device": "br-lan",
+			"ipv4-address": [
+				{
+					"address": "192.168.1.1",
+					"mask": 24
+				}
+			],
+			"ipv6-address": [],
+			"ipv6-prefix-assignment": [],
+			"data": {}
+		},
+		{
+			"interface": "wan",
+			"up": true,
+			"l3_device": "eth1",
+			"proto": "dhcp",
+			"device": "eth1",
+			"ipv4-address": [
+				{
+					"address": "198.51.100.7",
+					"mask": 24
+				}
+			],
+			"ipv6-address": [],
+			"ipv6-prefix-assignment": [],
+			"data": {
+				"leasetime": 3600
+			}
+		}
+	]
+}
+-- End --
+
+-- File fs/open~_proc_version.txt --
+Linux version 6.18.55 (builder@host) (aarch64-openwrt-linux-musl-gcc) #0 SMP
+-- End --
+
+-- File fs/popen~_usr_sbin_nft_list_flowtable_inet_fw4_ft_2_dev_null.txt --
+table inet fw4 {
+	flowtable ft {
+		hook ingress priority filter
+		devices = { "eth0", "eth1" }
+		counter
+	}
+}
+-- End --
+
+-- File after/fs/opendir~_sys_class_net_br-lan.json --
+[
+	"lower_eth0",
+	"lower_wlan0"
+]
+-- End --
+
+-- File after/fs/opendir~_sys_class_net_wlan0.json --
+[]
+-- End --
+
+-- File after/fs/open~_sys_class_net_wlan0_uevent.txt --
+DEVTYPE=wlan
+INTERFACE=wlan0
+IFINDEX=9
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+delete flowtable inet fw4 ft
+
+table inet fw4 {
+	#
+	# Flowtable
+	#
+
+	flowtable ft {
+		hook ingress priority 0;
+		devices = { "eth0", "eth1", "wlan0", "wlan0.sta*" };
+		counter;
+		flags offload;
+	}
+
+
+exit 2
+-- End --
