@@ -55,7 +55,59 @@ function reload_sets() {
 function render_ruleset(use_statefile) {
 	fw4.load(use_statefile);
 
-	include("templates/ruleset.uc", { fw4, type, exists, length, include });
+	return render("templates/ruleset.uc", { fw4, type, exists, length, include });
+}
+
+function load_ruleset() {
+	let ruleset = render_ruleset(true);
+
+	fw4.save_ruleset(ruleset);
+	print(ruleset);
+}
+
+function refresh(reload) {
+	// Render what a reload would load and compare it with what the
+	// last one did load. sbin/fw4 has compared the table in the kernel
+	// with the one that this load left behind.
+	let ruleset = render_ruleset(false);
+	let same = !+getenv("CHANGED") && fw4.is_loaded_ruleset(ruleset);
+
+	if (reload && !same) {
+		fw4.write_state();
+		fw4.save_ruleset(ruleset);
+		print(ruleset);
+
+		return 2;
+	}
+
+	// The comparison leaves out the devices of the flowtable. They are
+	// brought up to date in place even if a reload is due or cannot be
+	// ruled out, as with includes: the refresh after a wireless
+	// configuration round is all that adds a late access point.
+	let update = fw4.flowtable_update(ruleset);
+
+	if (length(update.removed)) {
+		print("delete flowtable inet fw4 ft {\n");
+		print(`	devices = ${fw4.set(update.removed, true)};\n`);
+		print("}\n");
+	}
+
+	// an update replaces the flags of the flowtable, so repeat the ones
+	// it was loaded with
+	if (length(update.added)) {
+		print("add flowtable inet fw4 ft {\n");
+		print(`	devices = ${fw4.set(update.added, true)};\n`);
+
+		if (update.counter)
+			print("	counter;\n");
+
+		if (update.offload)
+			print("	flags offload;\n");
+
+		print("}\n");
+	}
+
+	return same ? 0 : 1;
 }
 
 function lookup_network(net) {
@@ -137,10 +189,16 @@ function run_includes() {
 
 switch (getenv("ACTION")) {
 case "start":
-	return render_ruleset(true);
+	return load_ruleset();
 
 case "print":
-	return render_ruleset(false);
+	return print(render_ruleset(false));
+
+case "refresh":
+	return exit(refresh(false));
+
+case "update":
+	return exit(refresh(true));
 
 case "reload-sets":
 	return reload_sets();
