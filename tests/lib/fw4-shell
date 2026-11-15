@@ -16,6 +16,7 @@
 #   var_full       let /var be full for the next output of utpl
 #   hotplug <var=value>...
 #                  run the interface hotplug script
+#   trigger        run the commands of the raw procd triggers
 #   calls          print the log and clear it
 
 export T=$(mktemp -d)
@@ -111,6 +112,16 @@ var_full() {
 
 hotplug() {
 	( export "$@"; . "$T/20-firewall" )
+}
+
+trigger() {
+	(
+		procd_add_reload_trigger() { :; }
+		procd_add_reload_data_trigger() { :; }
+		procd_add_raw_trigger() { shift 2; "$@"; }
+		. root/etc/init.d/firewall
+		service_triggers
+	)
 }
 
 calls() {
