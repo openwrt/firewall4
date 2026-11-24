@@ -38,7 +38,8 @@ Linux version 5.10.113 (jow@j7) (mipsel-openwrt-linux-musl-gcc (OpenWrt GCC 11.2
 		{ ".description": "An address set applies to every protocol of a mixed protocol rule", "name": "Mixed protocols with an address set", "src": "lan", "dest": "wan", "proto": "tcp icmp", "ipset": "dst-hosts", "target": "ACCEPT" },
 		{ ".description": "A port set does not apply to a protocol without ports; that protocol is skipped with a warning instead of being emitted as an invalid rule", "name": "Mixed protocols with a port set", "src": "lan", "dest": "wan", "proto": "tcp icmp", "ipset": "dst-ports", "target": "ACCEPT" },
 		{ ".description": "An address and port tuple set keeps both fields for the applicable protocol and skips the other", "name": "Mixed protocols with an address and port set", "src": "lan", "dest": "wan", "proto": "tcp icmp", "ipset": "ip-ports", "target": "ACCEPT" },
-		{ ".description": "The default protocol (tcp udp) emits a rule per protocol for a port set", "name": "Default protocol with a port set", "src": "lan", "dest": "wan", "ipset": "dst-ports", "target": "ACCEPT" }
+		{ ".description": "The default protocol (tcp udp) emits a rule per protocol for a port set", "name": "Default protocol with a port set", "src": "lan", "dest": "wan", "ipset": "dst-ports", "target": "ACCEPT" },
+		{ ".description": "A multi-zone rule with a port set warns once per inapplicable protocol", "name": "Multi-zone mixed protocols with a port set", "src": [ "lan", "wan" ], "dest": "wan", "proto": "tcp icmp", "ipset": "dst-ports", "target": "ACCEPT" }
 	],
 	"redirect": [
 		{ ".description": "Redirects skip the protocol without ports as well", "name": "Mixed protocol redirect with a port set", "src": "lan", "dest": "wan", "proto": "tcp icmp", "src_dport": "53", "dest_port": "53", "ipset": "dst-ports", "target": "dnat" }
@@ -49,6 +50,7 @@ Linux version 5.10.113 (jow@j7) (mipsel-openwrt-linux-musl-gcc (OpenWrt GCC 11.2
 -- Expect stderr --
 [!] Section @rule[1] (Mixed protocols with a port set) references set 'dst-ports' with port match which does not apply to protocol 'icmp', skipping this protocol
 [!] Section @rule[2] (Mixed protocols with an address and port set) references set 'ip-ports' with port match which does not apply to protocol 'icmp', skipping this protocol
+[!] Section @rule[4] (Multi-zone mixed protocols with a port set) references set 'dst-ports' with port match which does not apply to protocol 'icmp', skipping this protocol
 [!] Section @redirect[0] (Mixed protocol redirect with a port set) references set 'dst-ports' with port match which does not apply to protocol 'icmp', skipping this protocol
 -- End --
 
@@ -164,6 +166,7 @@ table inet fw4 {
 		meta nfproto ipv4 meta l4proto tcp ip daddr . tcp dport @ip-ports counter jump accept_to_wan comment "!fw4: Mixed protocols with an address and port set"
 		meta nfproto ipv4 meta l4proto tcp tcp dport @dst-ports counter jump accept_to_wan comment "!fw4: Default protocol with a port set"
 		meta nfproto ipv4 meta l4proto udp udp dport @dst-ports counter jump accept_to_wan comment "!fw4: Default protocol with a port set"
+		meta nfproto ipv4 meta l4proto tcp tcp dport @dst-ports counter jump accept_to_wan comment "!fw4: Multi-zone mixed protocols with a port set"
 		ct status dnat accept comment "!fw4: Accept port forwards"
 		jump drop_to_lan
 	}
@@ -185,6 +188,7 @@ table inet fw4 {
 	}
 
 	chain forward_wan {
+		meta nfproto ipv4 meta l4proto tcp tcp dport @dst-ports counter jump accept_to_wan comment "!fw4: Multi-zone mixed protocols with a port set"
 		jump drop_to_wan
 	}
 
