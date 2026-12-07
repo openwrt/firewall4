@@ -63,6 +63,8 @@
 	}} {{ fw4.hex(rule.mark.mark) }} {%+ endif -%}
 {%+ if (rule.mark && rule.mark.mask == 0xFFFFFFFF): -%}
 	meta mark{% if (rule.mark.invert): %} !={% endif %} {{ fw4.hex(rule.mark.mark) }} {%+ endif -%}
+{%+ if (rule.priority): -%}
+	meta priority{% if (rule.priority.invert): %} !={% endif %} {{ fw4.tchandle(rule.priority.priority) }} {%+ endif -%}
 {%+ if (rule.dscp): -%}
 	{{ fw4.ipproto(rule.family) }} dscp{% if (rule.dscp.invert): %} !={% endif %} {{ fw4.hex(rule.dscp.dscp) }} {%+ endif -%}
 {%+ for (let set in rule.setmatches): -%}
@@ -94,6 +96,8 @@
 	}} {%+
      elif (rule.target == "dscp"): -%}
 	{{ fw4.ipproto(rule.family) }} dscp set {{ fw4.hex(rule.set_dscp.dscp) }} {%+
+     elif (rule.target == "priority"): -%}
+	meta priority set {{ fw4.tchandle(rule.set_priority.priority) }} {%+
      elif (rule.target == "notrack"): -%}
 	notrack {%+
      elif (rule.target == "helper"): -%}
