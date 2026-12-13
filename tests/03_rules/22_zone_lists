@@ -1,0 +1,634 @@
+Testing source and destination zone lists in rules, forwardings, redirects
+and NAT sections. Lists expand into zone combinations, duplicate zones are
+ignored, scalar zones retain their behavior, and invalid lists are skipped.
+Wildcard and named zones must not be mixed within either zone list.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan"
+		},
+		{
+			"name": "wan",
+			"network": "wan"
+		},
+		{
+			"name": "guest",
+			"device": "guest0"
+		}
+	],
+	"rule": [
+		{
+			"name": "rule zone pairs",
+			"src": [
+				"lan",
+				"guest",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "rule one source",
+			"src": [
+				"lan"
+			],
+			"dest": "wan",
+			"proto": "tcp",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "rule destination list",
+			"src": "lan",
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "rule scalar zones",
+			"src": "lan",
+			"dest": "wan",
+			"proto": "tcp",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Input zone list",
+			"src": [
+				"lan",
+				"guest"
+			],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Output zone list",
+			"dest": [
+				"lan",
+				"guest"
+			],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Empty zone list",
+			"src": [],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Unknown zone",
+			"src": [
+				"lan",
+				"missing"
+			],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Null zone",
+			"src": [
+				"lan",
+				null
+			],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Nested zone list",
+			"src": [
+				[
+					"lan"
+				]
+			],
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Mixed wildcard src",
+			"src": [
+				"*",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "Mixed wildcard dest",
+			"src": [
+				"lan",
+				"guest"
+			],
+			"dest": [
+				"wan",
+				"*"
+			],
+			"proto": "tcp",
+			"target": "ACCEPT"
+		}
+	],
+	"forwarding": [
+		{
+			"name": "forwarding zone pairs",
+			"src": [
+				"lan",
+				"guest",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			]
+		},
+		{
+			"name": "forwarding one source",
+			"src": [
+				"lan"
+			],
+			"dest": "wan"
+		},
+		{
+			"name": "forwarding destination list",
+			"src": "lan",
+			"dest": [
+				"wan",
+				"guest"
+			]
+		},
+		{
+			"name": "forwarding scalar zones",
+			"src": "lan",
+			"dest": "wan"
+		},
+		{
+			"name": "Wildcard source",
+			"src": [
+				"*"
+			],
+			"dest": [
+				"wan"
+			]
+		},
+		{
+			"name": "Mixed wildcard src",
+			"src": [
+				"*",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			]
+		},
+		{
+			"name": "Mixed wildcard dest",
+			"src": [
+				"lan",
+				"guest"
+			],
+			"dest": [
+				"wan",
+				"*"
+			]
+		}
+	],
+	"redirect": [
+		{
+			"name": "redirect zone pairs",
+			"src": [
+				"lan",
+				"guest",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		},
+		{
+			"name": "redirect one source",
+			"src": [
+				"lan"
+			],
+			"dest": "wan",
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		},
+		{
+			"name": "redirect destination list",
+			"src": "lan",
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		},
+		{
+			"name": "redirect scalar zones",
+			"src": "lan",
+			"dest": "wan",
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		},
+		{
+			"name": "SNAT zone list",
+			"target": "SNAT",
+			"src": [
+				"lan",
+				"guest"
+			],
+			"dest": [
+				"wan"
+			],
+			"src_dip": "10.11.12.1",
+			"proto": "tcp"
+		},
+		{
+			"name": "Mixed wildcard src",
+			"src": [
+				"*",
+				"lan"
+			],
+			"dest": [
+				"wan",
+				"guest"
+			],
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		},
+		{
+			"name": "Mixed wildcard dest",
+			"src": [
+				"lan",
+				"guest"
+			],
+			"dest": [
+				"wan",
+				"*"
+			],
+			"proto": "tcp",
+			"target": "DNAT",
+			"dest_ip": "192.168.26.2",
+			"src_dport": "8080",
+			"dest_port": "80"
+		}
+	],
+	"nat": [
+		{
+			"name": "Masquerade zone list",
+			"target": "MASQUERADE",
+			"src": [
+				"lan",
+				"wan",
+				"lan"
+			]
+		},
+		{
+			"name": "Mixed wildcard src",
+			"target": "MASQUERADE",
+			"src": [
+				"*",
+				"lan"
+			]
+		}
+	]
+}
+-- End --
+
+-- File ubus/service~get_data~type-firewall.json --
+{}
+-- End --
+
+-- Expect stderr --
+[!] Section @rule[6] (Empty zone list) option 'src' must not be an empty list, skipping
+[!] Section @rule[7] (Unknown zone) option 'src' specifies invalid zone 'missing', skipping
+[!] Section @rule[8] (Null zone) option 'src' specifies invalid zone 'null', skipping
+[!] Section @rule[9] (Nested zone list) option 'src' specifies invalid zone '[ "lan" ]', skipping
+[!] Section @rule[10] (Mixed wildcard src) option 'src' must not combine '*' with named zones, skipping
+[!] Section @rule[11] (Mixed wildcard dest) option 'dest' must not combine '*' with named zones, skipping
+[!] Section @forwarding[5] (Mixed wildcard src) option 'src' must not combine '*' with named zones, skipping
+[!] Section @forwarding[6] (Mixed wildcard dest) option 'dest' must not combine '*' with named zones, skipping
+[!] Section @redirect[5] (Mixed wildcard src) option 'src' must not combine '*' with named zones, skipping
+[!] Section @redirect[6] (Mixed wildcard dest) option 'dest' must not combine '*' with named zones, skipping
+[!] Section @nat[1] (Mixed wildcard src) option 'src' must not combine '*' with named zones, skipping
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24 }
+
+	define guest_devices = { "guest0" }
+	define guest_subnets = {  }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "guest0" jump input_guest comment "!fw4: Handle guest IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		jump accept_to_wan comment "!fw4: Wildcard source"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "guest0" jump forward_guest comment "!fw4: Handle guest IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "guest0" jump output_guest comment "!fw4: Handle guest IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		meta l4proto tcp counter accept comment "!fw4: Input zone list"
+		meta l4proto udp counter accept comment "!fw4: Input zone list"
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump drop_from_lan
+	}
+
+	chain output_lan {
+		meta l4proto tcp counter jump accept_to_lan comment "!fw4: Output zone list"
+		meta l4proto udp counter jump accept_to_lan comment "!fw4: Output zone list"
+		jump drop_to_lan
+	}
+
+	chain forward_lan {
+		meta l4proto tcp counter jump accept_to_wan comment "!fw4: rule zone pairs"
+		meta l4proto tcp counter jump accept_to_guest comment "!fw4: rule zone pairs"
+		meta l4proto tcp counter jump accept_to_wan comment "!fw4: rule one source"
+		meta l4proto tcp counter jump accept_to_wan comment "!fw4: rule destination list"
+		meta l4proto tcp counter jump accept_to_guest comment "!fw4: rule destination list"
+		meta l4proto tcp counter jump accept_to_wan comment "!fw4: rule scalar zones"
+		jump accept_to_wan comment "!fw4: forwarding zone pairs"
+		jump accept_to_guest comment "!fw4: forwarding zone pairs"
+		jump accept_to_wan comment "!fw4: forwarding one source"
+		jump accept_to_wan comment "!fw4: forwarding destination list"
+		jump accept_to_guest comment "!fw4: forwarding destination list"
+		jump accept_to_wan comment "!fw4: forwarding scalar zones"
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump drop_to_lan
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain drop_from_lan {
+		iifname "br-lan" counter drop comment "!fw4: drop lan IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_lan {
+		oifname "br-lan" counter drop comment "!fw4: drop lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		jump drop_from_wan
+	}
+
+	chain output_wan {
+		jump drop_to_wan
+	}
+
+	chain forward_wan {
+		jump drop_to_wan
+	}
+
+	chain accept_to_wan {
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain drop_from_wan {
+		iifname "pppoe-wan" counter drop comment "!fw4: drop wan IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_wan {
+		oifname "pppoe-wan" counter drop comment "!fw4: drop wan IPv4/IPv6 traffic"
+	}
+
+	chain input_guest {
+		meta l4proto tcp counter accept comment "!fw4: Input zone list"
+		meta l4proto udp counter accept comment "!fw4: Input zone list"
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump drop_from_guest
+	}
+
+	chain output_guest {
+		meta l4proto tcp counter jump accept_to_guest comment "!fw4: Output zone list"
+		meta l4proto udp counter jump accept_to_guest comment "!fw4: Output zone list"
+		jump drop_to_guest
+	}
+
+	chain forward_guest {
+		meta l4proto tcp counter jump accept_to_wan comment "!fw4: rule zone pairs"
+		meta l4proto tcp counter jump accept_to_guest comment "!fw4: rule zone pairs"
+		jump accept_to_wan comment "!fw4: forwarding zone pairs"
+		jump accept_to_guest comment "!fw4: forwarding zone pairs"
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump drop_to_guest
+	}
+
+	chain accept_to_guest {
+		oifname "guest0" counter accept comment "!fw4: accept guest IPv4/IPv6 traffic"
+	}
+
+	chain drop_from_guest {
+		iifname "guest0" counter drop comment "!fw4: drop guest IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_guest {
+		oifname "guest0" counter drop comment "!fw4: drop guest IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "br-lan" jump dstnat_lan comment "!fw4: Handle lan IPv4/IPv6 dstnat traffic"
+		iifname "guest0" jump dstnat_guest comment "!fw4: Handle guest IPv4/IPv6 dstnat traffic"
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "br-lan" jump srcnat_lan comment "!fw4: Handle lan IPv4/IPv6 srcnat traffic"
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+	}
+
+	chain dstnat_lan {
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect zone pairs"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect zone pairs"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect one source"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect destination list"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect destination list"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect scalar zones"
+	}
+
+	chain srcnat_lan {
+		meta nfproto ipv4 counter masquerade comment "!fw4: Masquerade zone list"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 meta l4proto tcp counter snat 10.11.12.1 comment "!fw4: SNAT zone list"
+		meta nfproto ipv4 meta l4proto tcp counter snat 10.11.12.1 comment "!fw4: SNAT zone list"
+		meta nfproto ipv4 counter masquerade comment "!fw4: Masquerade zone list"
+	}
+
+	chain dstnat_guest {
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect zone pairs"
+		meta nfproto ipv4 tcp dport 8080 counter dnat 192.168.26.2:80 comment "!fw4: redirect zone pairs"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --
+
+-- Testcase --
+{%
+	fw4.state = { zones: [ { name: "lan" }, { name: "guest" } ] };
+
+	for (let src in [ [ "*" ], [ "*", "*" ], "*" ]) {
+		fw4.parse_zone_lists({ src, dest: [ "lan", "guest" ] }, [ "src", "dest" ], section => {
+			printf("%s -> %s\n", section.src, section.dest);
+		});
+	}
+
+	fw4.parse_zone_lists({ src: [ "lan", "guest" ], dest: [ "*", "*" ] }, [ "src", "dest" ], section => {
+		printf("%s -> %s\n", section.src, section.dest);
+	});
+%}
+-- End --
+
+-- Expect stdout --
+* -> lan
+* -> guest
+* -> lan
+* -> guest
+* -> lan
+* -> guest
+lan -> *
+guest -> *
+-- End --
