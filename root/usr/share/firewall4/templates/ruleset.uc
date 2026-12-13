@@ -138,7 +138,7 @@ table inet fw4 {
 		type filter hook forward priority filter; policy {{ fw4.forward_policy(true) }};
 
 {% if (length(flowtable_devices) > 0): %}
-		meta l4proto { tcp, udp } flow offload @ft;
+		meta l4proto { tcp, udp } jump flow_offload;
 {% endif %}
 {% fw4.includes('chain-prepend', 'forward') %}
 		ct state vmap { established : accept, related : accept{% if (fw4.default_option("drop_invalid")): %}, invalid : drop{% endif %} } comment "!fw4: Handle forwarded flows"
@@ -153,6 +153,13 @@ table inet fw4 {
 		jump handle_reject
 {% endif %}
 	}
+
+{% if (length(flowtable_devices) > 0): %}
+	chain flow_offload {
+{% fw4.includes('chain-prepend', 'flow_offload') %}
+		flow offload @ft;
+	}
+{% endif %}
 
 	chain output {
 		type filter hook output priority filter; policy {{ fw4.output_policy(true) }};
