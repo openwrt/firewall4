@@ -1,0 +1,78 @@
+Forward only between compatible zone pairs. A family mismatch must name
+the skipped zone and leave the other entries in the list active.
+
+LLM assisted test case selection
+
+-- Testcase --
+{%
+	fw4.load(false);
+
+	for (let r in fw4.state.rules)
+		printf("%s: %s -> %s IPv%d\n", r.name, r.chain, r.jump_chain, r.family);
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File ubus/service~get_data~type-firewall.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan4",
+			"family": "ipv4"
+		},
+		{
+			"name": "lan6",
+			"family": "ipv6"
+		},
+		{
+			"name": "wan4",
+			"family": "ipv4"
+		},
+		{
+			"name": "wan6",
+			"family": "ipv6"
+		}
+	],
+	"forwarding": [
+		{
+			"name": "pairs",
+			"src": [
+				"lan4",
+				"lan6"
+			],
+			"dest": [
+				"wan4",
+				"wan6"
+			]
+		},
+		{
+			"name": "restricted",
+			"src": [
+				"lan4",
+				"lan6"
+			],
+			"dest": "wan4",
+			"family": "ipv4"
+		}
+	]
+}
+-- End --
+
+-- Expect stdout --
+pairs: forward_lan4 -> accept_to_wan4 IPv4
+pairs: forward_lan6 -> accept_to_wan6 IPv6
+restricted: forward_lan4 -> accept_to_wan4 IPv4
+-- End --
+
+-- Expect stderr --
+[!] Section @forwarding[0] (pairs) is restricted to IPv4 but referenced destination zone 'wan6' is IPv6 only, skipping
+[!] Section @forwarding[0] (pairs) is restricted to IPv6 but referenced destination zone 'wan4' is IPv4 only, skipping
+[!] Section @forwarding[1] (restricted) is restricted to IPv4 but referenced source zone 'lan6' is IPv6 only, skipping
+-- End --
