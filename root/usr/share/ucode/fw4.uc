@@ -544,6 +544,10 @@ function nft_try_hw_offload(devices) {
 
 
 return {
+	features: {
+		zone_lists: true
+	},
+
 	read_kernel_version: function() {
 		let fd = fs.open("/proc/version", "r"),
 		    v = 0;
@@ -2436,7 +2440,58 @@ return {
 		push(this.state.zones ||= [], zone);
 	},
 
+	// Expand explicit zone lists before invoking the scalar section parsers.
+	parse_zone_lists: function(data, options, parse) {
+		let lists = filter(options, opt => type(data[opt]) == "array");
+
+		if (!length(lists))
+			return false;
+
+		for (let opt in lists) {
+			if (!length(data[opt])) {
+				this.warn_section(data, `option '${opt}' must not be an empty list, skipping`);
+				return true;
+			}
+
+			for (let val in data[opt]) {
+				if (type(val) != "string" || !this.parse_zone_ref(val)) {
+					this.warn_section(data, `option '${opt}' specifies invalid zone '${val}', skipping`);
+					return true;
+				}
+			}
+
+			if (index(data[opt], '*') != -1 && length(uniq(data[opt])) > 1) {
+				this.warn_section(data, `option '${opt}' must not combine '*' with named zones, skipping`);
+				return true;
+			}
+		}
+
+		let sections = [ data ];
+
+		for (let opt in lists) {
+			let expanded = [];
+
+			for (let section in sections) {
+				for (let val in uniq(data[opt])) {
+					let copy = { ...section };
+					copy[opt] = val;
+					push(expanded, copy);
+				}
+			}
+
+			sections = expanded;
+		}
+
+		for (let section in sections)
+			parse(section);
+
+		return true;
+	},
+
 	parse_forwarding: function(data) {
+		if (this.parse_zone_lists(data, [ "src", "dest" ], section => this.parse_forwarding(section)))
+			return;
+
 		let fwd = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -2494,6 +2549,9 @@ return {
 	},
 
 	parse_rule: function(data) {
+		if (this.parse_zone_lists(data, [ "src", "dest" ], section => this.parse_rule(section)))
+			return;
+
 		let rule = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -2832,6 +2890,9 @@ return {
 	},
 
 	parse_redirect: function(data) {
+		if (this.parse_zone_lists(data, [ "src", "dest" ], section => this.parse_redirect(section)))
+			return;
+
 		let redir = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -3255,6 +3316,9 @@ return {
 	},
 
 	parse_nat: function(data) {
+		if (this.parse_zone_lists(data, [ "src" ], section => this.parse_nat(section)))
+			return;
+
 		let snat = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
