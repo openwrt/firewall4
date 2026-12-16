@@ -440,7 +440,7 @@ function map_setmatch(set, match, proto) {
 
 const IFNAMSIZ = 16;
 const wds_port_re = /^(.+)\.sta[0-9]+$/;
-const wireless_uevent_re = /^DEVTYPE=wlan$/;
+const wireless_uevent_re = /(^|\n)DEVTYPE=wlan(\n|$)/;
 
 function device_is_wireless(devname) {
 	let uevent = fs.readfile(`/sys/class/net/${devname}/uevent`);
