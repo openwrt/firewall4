@@ -1,0 +1,126 @@
+Testing that a bridge port that netifd has configured but sysfs does not show
+is listed in the flowtable by its name, so that the kernel binds the hook when
+the device registers. netifd leaves an absent device out of its list and reports
+it only by name. The hook of an absent VLAN port is that of the device below,
+which may exist or be the bridge itself, whose VLAN the kernel refuses as a port.
+The ports that exist are resolved as before.
+
+-- Testcase --
+{%
+	fw4.load(false);
+	print(fw4.resolve_offload_devices(), "\n");
+
+	// an older kernel refuses the name of an absent device
+	fw4.kernel = 0x06100000;
+	print(fw4.resolve_offload_devices(), "\n");
+%}
+-- End --
+
+-- File fs/open~_proc_version.txt --
+Linux version 6.18.55 (builder@host) (aarch64-openwrt-linux-musl-gcc) #0 SMP
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"defaults": [
+		{
+			"flow_offloading": 1
+		}
+	],
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"auto_helper": 0
+		}
+	]
+}
+-- End --
+
+-- File ubus/network.device~status.json --
+{
+	"br-lan": {
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"bridge-members": [ "eth0", "usb0", "usb1.10.20", "eth0.30", "eth9", "br-lan.20" ]
+	},
+	"br-lan.20": {
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan"
+	},
+	"eth0": {
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa"
+	}
+}
+-- End --
+
+-- File ubus/network.device~status~name-usb0.json --
+{
+	"external": false,
+	"present": false,
+	"type": "Network device"
+}
+-- End --
+
+-- File ubus/network.device~status~name-usb1.json --
+{
+	"external": false,
+	"present": false,
+	"type": "Network device"
+}
+-- End --
+
+-- File ubus/network.device~status~name-usb1_10_20.json --
+{
+	"external": false,
+	"present": false,
+	"type": "8021q"
+}
+-- End --
+
+-- File ubus/network.device~status~name-usb1_10.json --
+{
+	"external": false,
+	"present": false,
+	"type": "VLAN"
+}
+-- End --
+
+-- File ubus/network.device~status~name-eth0_30.json --
+{
+	"external": false,
+	"present": false,
+	"type": "VLAN"
+}
+-- End --
+
+-- File ubus/network.device~status~name-eth9.json --
+{
+	"external": false,
+	"present": false,
+	"type": "Network device"
+}
+-- End --
+
+-- File fs/opendir~_sys_class_net_br-lan.json --
+[
+	"lower_eth0"
+]
+-- End --
+
+-- File fs/opendir~_sys_class_net_eth0.json --
+[]
+-- End --
+
+-- Expect stdout --
+[ "eth0", "eth9", "usb0", "usb1" ]
+[ "eth0" ]
+-- End --

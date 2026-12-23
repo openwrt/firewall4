@@ -440,6 +440,7 @@ function map_setmatch(set, match, proto) {
 
 const IFNAMSIZ = 16;
 const wds_port_re = /^(.+)\.sta[0-9]+$/;
+const vlan_types = [ "VLAN", "8021q", "8021ad" ];
 const wireless_uevent_re = /(^|\n)DEVTYPE=wlan(\n|$)/;
 
 function device_is_wireless(devname) {
@@ -473,7 +474,15 @@ function resolve_offload_port(devname, use_prefix) {
 	return [ devname, `${devname}.sta*` ];
 }
 
-function resolve_lower_devices(devstatus, devname, use_prefix) {
+function resolve_lower_devices(devstatus, devname, use_prefix, seen) {
+	seen ??= {};
+
+	// a bridge can be configured with a VLAN of itself as a port
+	if (seen[devname])
+		return [];
+
+	seen[devname] = true;
+
 	let dir = fs.opendir(`/sys/class/net/${devname}`);
 	let devs = [];
 
@@ -484,11 +493,30 @@ function resolve_lower_devices(devstatus, devname, use_prefix) {
 		switch (devtype) {
 		case 'vlan':
 		case 'bridge':
+			let lower = [];
 			let e;
 
 			while ((e = dir.read()) != null)
 				if (index(e, "lower_") === 0)
-					push(devs, ...resolve_lower_devices(devstatus, substr(e, 6), use_prefix));
+					push(lower, substr(e, 6));
+
+			for (let port in lower)
+				push(devs, ...resolve_lower_devices(devstatus, port, use_prefix, seen));
+
+			// a configured port that is absent: its hook binds when
+			// the device registers
+			for (let port in use_prefix ? to_array(devstatus[devname]?.["bridge-members"]) : []) {
+				if (port in lower)
+					continue;
+
+				// the hook of a VLAN port is that of the device below
+				while (devstatus[port]?.type in vlan_types && match(port, /\./))
+					port = replace(port, /\.[^.]*$/, "");
+
+				push(devs, ...(devstatus[port]?.present
+					? resolve_lower_devices(devstatus, port, use_prefix, seen)
+					: [ port ]));
+			}
 
 			break;
 
@@ -638,6 +666,15 @@ return {
 
 		if (bus) {
 			devstatus = bus.call("network.device", "status") || {};
+
+			// that list has no absent device, so ask for the absent
+			// ports and the devices below them by name
+			for (let status in use_prefix ? values(devstatus) : [])
+				for (let port in to_array(status["bridge-members"]))
+					while (!devstatus[port]) {
+						devstatus[port] = bus.call("network.device", "status", { name: port }) || {};
+						port = replace(port, /\.[^.]*$/, "");
+					}
 
 			if (use_prefix)
 				wireless = bus.call("network.wireless", "status");
