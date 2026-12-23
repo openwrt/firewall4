@@ -121,7 +121,7 @@ IFINDEX=4
 table inet fw4 {
 	flowtable ft {
 		hook ingress priority filter
-		devices = { "eth0", "eth1", "eth2" }
+		devices = { "br-lan", "eth0", "eth1", "eth2" }
 		counter
 	}
 }

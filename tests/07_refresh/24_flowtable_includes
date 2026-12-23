@@ -139,7 +139,7 @@ IFINDEX=9
 
 -- Expect stdout --
 add flowtable inet fw4 ft {
-	devices = { "wlan0", "wlan0.sta*" };
+	devices = { "br-lan", "wlan0", "wlan0.sta*" };
 	counter;
 	flags offload;
 }
