@@ -1875,6 +1875,23 @@ return {
 		return rv;
 	},
 
+	parse_priority: function(val) {
+		let rv = this.parse_invert(val);
+		let m = rv ? match(rv.val, /^(0x[0-9a-f]+|[0-9]+)$/i) : null;
+
+		if (!m)
+			return null;
+
+		let n = +m[1];
+
+		if (n != n || n > 0xFFFFFFFF)
+			return null;
+
+		rv.priority = n;
+
+		return rv;
+	},
+
 	parse_target: function(val) {
 		return this.parse_enum(val, [
 			"accept",
@@ -1884,6 +1901,7 @@ return {
 			"helper",
 			"mark",
 			"dscp",
+			"priority",
 			"dnat",
 			"snat",
 			"masquerade",
@@ -2204,6 +2222,10 @@ return {
 
 	hex: function(n) {
 		return sprintf('0x%x', n);
+	},
+
+	tchandle: function(n) {
+		return sprintf('%x:%x', (n >> 16) & 0xFFFF, n & 0xFFFF);
 	},
 
 	is_loopback_dev: function(dev) {
@@ -2796,6 +2818,9 @@ return {
 			dscp: [ "dscp" ],
 			set_dscp: [ "dscp", null, NO_INVERT ],
 
+			priority: [ "priority" ],
+			set_priority: [ "priority", null, NO_INVERT ],
+
 			counter: [ "bool", "1" ],
 			log: [ "string" ],
 			log_limit: [ "limit" ],
@@ -2818,6 +2843,10 @@ return {
 		}
 		else if (rule.target == "dscp" && !rule.set_dscp) {
 			this.warn_section(data, "must specify option 'set_dscp' for target 'dscp'");
+			return;
+		}
+		else if (rule.target == "priority" && !rule.set_priority) {
+			this.warn_section(data, "must specify option 'set_priority' for target 'priority'");
 			return;
 		}
 		else if (rule.target == "mark" && !rule.set_mark && !rule.set_xmark) {
@@ -2927,7 +2956,7 @@ return {
 				r.chain = `helper_${r.src.zone.name}`;
 				r.src.zone.dflags.helper = true;
 			}
-			else if (r.target == "mark" || r.target == "dscp") {
+			else if (r.target == "mark" || r.target == "dscp" || r.target == "priority") {
 				if ((r.src?.any && r.dest?.any) || (r.src?.zone && r.dest?.zone))
 					r.chain = "mangle_forward";
 				else if (r.src?.any && r.dest?.zone)
