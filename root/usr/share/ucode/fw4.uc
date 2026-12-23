@@ -1816,7 +1816,7 @@ return {
 		for (let day in to_array(rv.val)) {
 			day = +day;
 
-			if (day < 1 || day > 31)
+			if (day != int(day) || day < 1 || day > 31)
 				return null;
 
 			(rv.days ||= [])[day] = true;
@@ -2405,6 +2405,11 @@ return {
 
 			auto_includes: [ "bool", "1" ]
 		});
+
+		if (defs === false) {
+			this.warn_section(data, "skipped due to invalid options");
+			return;
+		}
 
 		if (defs.synflood_protect === null)
 			defs.synflood_protect = defs.syn_flood;
@@ -3406,6 +3411,11 @@ return {
 				let rzones = length(redir.reflection_zone) ? redir.reflection_zone : [ redir.dest ];
 
 				for (let rzone in rzones) {
+					if (rzone.any) {
+						this.warn_section(data, "must not have reflection zone '*', skipping");
+						continue;
+					}
+
 					if (!is_family(rzone, family)) {
 						this.warn_section(data,
 							`is restricted to IPv${family} but referenced reflection zone is IPv${rzone.family} only, skipping`);

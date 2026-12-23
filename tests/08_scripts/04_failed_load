@@ -1,0 +1,82 @@
+Testing that "fw4 start" and "fw4 reload" fail and log the errors when nft
+refuses the ruleset or when it cannot be rendered. The includes are not run
+then: the loaded ruleset stays in place with what they added to it. A reload
+still runs after the ruleset is corrected.
+
+-- Testcase --
+{%
+	print(mocklib.run(`tests/lib/fw4-shell ${MOCK_SEARCH_PATH[0]}/scenario.sh`));
+%}
+-- End --
+
+-- File scenario.sh --
+run() {
+	echo "$1:"
+	shift
+	fw4 "$@"
+	echo "exit $?"
+	calls
+}
+
+table "table inet fw4 { loaded }"
+run "start" start
+
+nft_fails
+run "nft refuses the ruleset" reload
+
+nft_fails
+run "the same without messages of fw4" -q reload
+
+answer start 1
+run "the ruleset cannot be rendered" reload
+
+answer start 0
+run "ruleset corrected" reload
+
+fw4 stop
+calls >/dev/null
+nft_fails
+run "nft refuses the first ruleset" start
+-- End --
+
+-- Expect stdout --
+start:
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+nft refuses the ruleset:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+the same without messages of fw4:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+the ruleset cannot be rendered:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+ruleset corrected:
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+nft refuses the first ruleset:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+-- End --

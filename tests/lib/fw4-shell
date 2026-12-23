@@ -12,7 +12,9 @@
 #                  exit code and output of utpl for the given ACTION;
 #                  with CHANGED=1, 0 turns into what a refresh or an
 #                  update returns for a changed table
-#   nft_fails      let nft refuse the next ruleset or transaction
+#   nft_fails [n]  let nft refuse the next n rulesets or transactions
+#                  (default 1); it always refuses to add a rule with the
+#                  word "refused"
 #   var_full       let /var be full for the next output of utpl
 #   hotplug <var=value>...
 #                  run the interface hotplug script
@@ -32,7 +34,12 @@ stub flock 'exit 0'
 stub ubus 'exit 0'
 stub jsonfilter 'exit 0'
 stub firewall-init 'exit 0'
-stub logger 'echo "logger $*" >>"$T/calls"'
+stub logger '
+if [ "${@: -2:1}" = -p ]; then
+	while IFS= read -r line; do echo "logger $* <$line>"; done
+else
+	echo "logger $*"
+fi >>"$T/calls"'
 stub utpl '
 echo "utpl ACTION=$ACTION" >>"$T/calls"
 rc=$(cat "$T/rc.$ACTION" 2>/dev/null || echo 0)
@@ -42,7 +49,8 @@ if [ "$CHANGED" = 1 ] && [ $rc = 0 ]; then
 		update) rc=2 ;;
 	esac
 fi
-if [ "$ACTION" = start ] || [ $rc = 2 ]; then
+[ "$ACTION" = fallback ] && touch "$T/run/fw4.state"
+if [ "$ACTION $rc" = "start 0" ] || [ $rc = 2 ]; then
 	touch "$T/run/fw4.state"
 	cat "$T/sets" >"$T/run/fw4.sets"
 fi
@@ -60,6 +68,11 @@ case "$*" in
 *"list table inet fw4"*)
 	[ -f "$T/table" ] || exit 1
 	cat "$T/table" ;;
+*"list chain inet fw4 forward"*)
+	cat "$T/table" 2>/dev/null ;;
+"add rule "*)
+	echo "nft $*" >>"$T/calls"
+	[[ "$*" != *refused* ]] ;;
 *"list set inet fw4"*)
 	for set; do :; done
 	echo "nft lists set $set" >>"$T/calls"
@@ -67,8 +80,10 @@ case "$*" in
 	cat "$T/set.$set" ;;
 *-f*)
 	echo "nft loads <$(cat "${@: -1}")>" >>"$T/calls"
-	if [ -f "$T/nft_fails" ]; then
-		rm "$T/nft_fails"
+	if [ -s "$T/nft_fails" ]; then
+		sed -i 1d "$T/nft_fails"
+		echo "/dev/stdin:1:1-5: Error: refused" >&2
+		echo "table" >&2
 		exit 1
 	fi ;;
 *)
@@ -103,7 +118,7 @@ answer() {
 }
 
 nft_fails() {
-	touch "$T/nft_fails"
+	seq "${1:-1}" >"$T/nft_fails"
 }
 
 var_full() {
