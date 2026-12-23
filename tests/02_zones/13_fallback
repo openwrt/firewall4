@@ -1,0 +1,97 @@
+Testing the rules for the zones in the fallback for a ruleset that fails to
+load: in the order of the zones, accept for the input policy "accept" and
+drop for any other, also ahead of a zone that matches every device. Device names
+that are too long for an interface are left out.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: (name) => (name == 'ACTION') ? 'fallback' : null
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"defaults": [
+		{
+			"input": "ACCEPT"
+		}
+	],
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan"
+		},
+		{
+			"name": "wan",
+			"input": "REJECT",
+			"network": [ "wan", "down" ],
+			"device": [ "ppp+", "averyverylongname", "averylongprefix+" ]
+		},
+		{
+			"name": "guest",
+			"input": "DROP",
+			"device": [ "br-guest", "!eth7" ]
+		},
+		{
+			"name": "subnet",
+			"input": "ACCEPT",
+			"subnet": [ "10.0.0.0/8", "!10.1.0.0/16", "fd00::/8" ]
+		},
+		{
+			"name": "ipv6",
+			"input": "ACCEPT",
+			"family": "ipv6",
+			"device": "wg0"
+		},
+		{
+			"name": "down",
+			"input": "ACCEPT",
+			"network": "down"
+		},
+		{
+			"name": "rest",
+			"input": "ACCEPT",
+			"device": "+"
+		}
+	]
+}
+-- End --
+
+-- File ubus/network.interface~dump.json --
+{
+	"interface": [
+		{
+			"interface": "lan",
+			"up": true,
+			"l3_device": "br-lan",
+			"device": "br-lan",
+			"proto": "static"
+		},
+		{
+			"interface": "wan",
+			"up": true,
+			"l3_device": "pppoe-wan",
+			"device": "eth1",
+			"proto": "pppoe"
+		}
+	]
+}
+-- End --
+
+-- Expect stdout --
+iifname "br-lan" accept
+iifname "ppp*" drop
+iifname "averylongprefix" drop
+iifname "pppoe-wan" drop
+iifname "br-guest" iifname != "eth7" drop
+meta nfproto ipv4 ip saddr 10.0.0.0/8 ip saddr != 10.1.0.0/16 accept
+meta nfproto ipv6 ip6 saddr fd00::/8 accept
+meta nfproto ipv6 iifname "wg0" accept
+accept
+-- End --
