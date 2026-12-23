@@ -36,6 +36,55 @@ snapshot() {
 	done
 }
 
+# Without a ruleset the kernel accepts and forwards everything. If the first
+# one after a boot or a stop fails to load, load this one instead: it forwards
+# nothing and accepts what comes from a zone with the input policy "accept".
+# It is loaded again after each further failure, for the devices that the
+# zones got in the meantime. A loaded ruleset is left alone. The comment of
+# the fallback has no "!fw4: ", which starts the comment of every named rule.
+fallback() {
+	local old rule
+
+	old=$(nft list chain inet fw4 forward 2>/dev/null)
+
+	case "$old" in
+		"")
+		;;
+		*'comment "!fw4 fallback: the ruleset failed to load"'*)
+			old="delete table inet fw4"
+		;;
+		*)
+			return
+		;;
+	esac
+
+	# "create" fails if there is a ruleset after all and only the listing
+	# of it went wrong
+	if ! nft -f $STDIN <<-EOT
+		$old
+		add table inet fw4
+		add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+		add rule inet fw4 input iif "lo" accept
+		add rule inet fw4 input ct state established,related accept
+		create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+		add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load"
+	EOT
+	then
+		logger -t firewall -p user.err "The fallback failed to load as well."
+		return
+	fi
+
+	# One at a time, as what broke the ruleset may break one of these. The
+	# devices of a zone that cannot be dropped may match a later zone.
+	ACTION=fallback \
+		utpl -S $MAIN 2>/dev/null | while read -r rule; do
+			nft add rule inet fw4 input "$rule" 2>/dev/null ||
+				[ "${rule##* }" = accept ] || break
+		done
+
+	logger -t firewall -p user.err "Forwarding is blocked until a ruleset loads."
+}
+
 start() {
 	local rc
 
@@ -75,6 +124,8 @@ start() {
 			# read, and without one no later reload would run
 			[ -f $STATE ] || mv -f $OLD $STATE 2>/dev/null
 			rm -f $ERRORS $OLD
+
+			fallback
 			return 1
 		fi
 
@@ -201,7 +252,11 @@ case "$1" in
 		flush
 	;;
 	restart)
-		QUIET=1 print | nft ${VERBOSE} -c -f $STDIN || die "The rendered ruleset contains errors, not doing firewall restart."
+		QUIET=1 print | nft ${VERBOSE} -c -f $STDIN || {
+			# There is no ruleset to keep after a stop
+			{ flock -x 1000; fallback; } 1000>$LOCK
+			die "The rendered ruleset contains errors, not doing firewall restart."
+		}
 		stop || rm -f $STATE
 		start
 	;;
@@ -234,7 +289,10 @@ Usage:
     Start, stop, flush, restart or reload the firewall respectively.
 
     A start or reload exits with code 1 and logs the errors if the new
-    ruleset fails to load. The loaded ruleset stays in place then.
+    ruleset fails to load. The loaded ruleset stays in place then. If
+    there is none, also for a restart, a fallback is loaded that
+    forwards nothing and accepts only traffic from zones with the
+    input policy "accept".
 
 
   $0 [-v] [-q] reload-sets

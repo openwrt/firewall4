@@ -112,6 +112,41 @@ function refresh(reload) {
 	return same ? 0 : 1;
 }
 
+function print_fallback() {
+	// The zones are read ahead of the rules, so they are there even if
+	// an exception in a later section is what broke the ruleset.
+	try {
+		fw4.load(false);
+	}
+	catch (e) {
+		warn(`${e}\n`);
+	}
+
+	// the hotplug script and a reload need it, and that exception kept
+	// the load of the ruleset from writing it
+	fw4.write_state();
+
+	for (let zone in fw4.zones()) {
+		for (let rule in zone.match_rules) {
+			// one rule per device, as sbin/fw4 leaves out what nft refuses
+			for (let dev in rule.devices_pos ?? [ null ]) {
+				// nft refuses more than 15 characters with the "*", and
+				// no interface has a longer name
+				if (length(dev) > 15)
+					dev = rtrim(dev, "*");
+
+				if (length(dev) > 15)
+					continue;
+
+				include("templates/zone-fallback.uc", {
+					fw4, zone,
+					rule: { ...rule, devices_pos: dev ? [ dev ] : null }
+				});
+			}
+		}
+	}
+}
+
 function lookup_network(net) {
 	let state = read_state();
 
@@ -201,6 +236,9 @@ case "refresh":
 
 case "update":
 	return exit(refresh(true));
+
+case "fallback":
+	return print_fallback();
 
 case "reload-sets":
 	return reload_sets();

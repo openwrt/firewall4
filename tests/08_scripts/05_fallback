@@ -1,0 +1,211 @@
+Testing the fallback that "fw4" loads when a ruleset fails to load and none
+is in place: once more with each further failure, never over a loaded ruleset,
+and with the rules for the zones one at a time. If nft refuses to drop the
+traffic of a zone, the rules after it are left out. A rule with a similar name
+does not make a loaded ruleset look like the fallback.
+
+-- Testcase --
+{%
+	print(mocklib.run(`tests/lib/fw4-shell ${MOCK_SEARCH_PATH[0]}/scenario.sh`));
+%}
+-- End --
+
+-- File scenario.sh --
+run() {
+	echo "== $1:"
+	shift
+	"$@" 2>/dev/null
+	echo "exit $?"
+	calls
+}
+
+nft_fails
+run "boot, no interface is up" fw4 -q start
+
+table 'chain forward { counter packets 1 bytes 84 drop comment "!fw4 fallback: the ruleset failed to load" }'
+answer fallback 0 'iifname "br-lan" accept
+iifname "eth1" drop'
+nft_fails
+run "lan comes up" hotplug ACTION=ifup INTERFACE=lan DEVICE=br-lan
+
+answer fallback 0 'iifname "refused" accept
+iifname "br-lan" accept
+iifname "refused" drop
+accept'
+nft_fails
+run "nft refuses rules of the zones" fw4 -q reload
+
+answer fallback 0 'iifname "br-lan" accept'
+answer start 1
+run "the configuration cannot be read" fw4 -q reload
+answer start 0
+
+run "ruleset corrected" fw4 -q reload
+
+table 'chain forward { type filter hook forward priority filter; policy drop; meta l4proto tcp counter jump accept_to_wan comment "!fw4: fallback: the ruleset failed to load" }'
+nft_fails
+run "a ruleset is loaded" fw4 -q reload
+
+nft_fails
+run "a ruleset is loaded, restart" fw4 -q restart
+
+table
+fw4 stop
+calls >/dev/null
+nft_fails
+run "stopped, restart" fw4 -q restart
+
+fw4 stop
+calls >/dev/null
+answer start 1
+run "stopped, the configuration cannot be read" fw4 -q start
+run "the same again after an ifup" hotplug ACTION=ifup INTERFACE=lan DEVICE=br-lan
+answer start 0
+
+table
+nft_fails 2
+run "a ruleset is loaded, but nft fails to list it" fw4 -q reload
+-- End --
+
+-- Expect stdout --
+== boot, no interface is up:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+nft loads <
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== lan comes up:
+exit 1
+logger -t firewall Reloading firewall due to ifup of lan (br-lan)
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+nft loads <delete table inet fw4
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "br-lan" accept
+nft add rule inet fw4 input iifname "eth1" drop
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== nft refuses rules of the zones:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+nft loads <delete table inet fw4
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "refused" accept
+nft add rule inet fw4 input iifname "br-lan" accept
+nft add rule inet fw4 input iifname "refused" drop
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== the configuration cannot be read:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+nft loads <delete table inet fw4
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "br-lan" accept
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== ruleset corrected:
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=includes
+== a ruleset is loaded:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+== a ruleset is loaded, restart:
+exit 1
+utpl ACTION=print
+nft loads <>
+== stopped, restart:
+exit 1
+utpl ACTION=print
+nft loads <>
+nft loads <
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "br-lan" accept
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== stopped, the configuration cannot be read:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+nft loads <
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "br-lan" accept
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== the same again after an ifup:
+exit 1
+logger -t firewall Reloading firewall due to ifup of lan (br-lan)
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+nft loads <
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+utpl ACTION=fallback
+nft add rule inet fw4 input iifname "br-lan" accept
+logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
+== a ruleset is loaded, but nft fails to list it:
+exit 1
+utpl ACTION=start
+nft loads <>
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+nft loads <
+add table inet fw4
+add chain inet fw4 input { type filter hook input priority filter; policy drop; }
+add rule inet fw4 input iif "lo" accept
+add rule inet fw4 input ct state established,related accept
+create chain inet fw4 forward { type filter hook forward priority filter; policy drop; }
+add rule inet fw4 forward counter drop comment "!fw4 fallback: the ruleset failed to load">
+logger -t firewall -p user.err The fallback failed to load as well.
+-- End --
