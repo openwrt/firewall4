@@ -1,0 +1,124 @@
+Testing that a section with an invalid value is skipped like any other invalid
+section, instead of ending the load: a wrong policy in the defaults section, a
+range of month days in a rule and "*" as the reflection zone of a redirect.
+
+-- Testcase --
+{%
+	fw4.load(false);
+
+	print("defaults: ", fw4.default_option("input"), " ", fw4.default_option("synflood_rate").rate, "\n");
+
+	for (let what in [ "zones", "rules", "redirects" ])
+		for (let e in fw4.state[what])
+			print(what, ": ", e.name, "\n");
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"defaults": [
+		{
+			"input": "ACEPT",
+			"syn_flood": "enabled"
+		}
+	],
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": "wan",
+			"masq": 1
+		}
+	],
+	"rule": [
+		{
+			"name": "Range of month days",
+			"src": "wan",
+			"proto": "tcp",
+			"dest_port": 22,
+			"monthdays": "1-2",
+			"target": "ACCEPT"
+		},
+		{
+			"name": "List of month days",
+			"src": "wan",
+			"proto": "tcp",
+			"dest_port": 22,
+			"monthdays": "1 2",
+			"target": "ACCEPT"
+		}
+	],
+	"redirect": [
+		{
+			"name": "Web server",
+			"src": "wan",
+			"proto": "tcp",
+			"src_dport": 80,
+			"dest": "lan",
+			"dest_ip": "192.168.1.10",
+			"reflection_zone": [ "*", "lan" ],
+			"target": "DNAT"
+		}
+	]
+}
+-- End --
+
+-- File ubus/network.interface~dump.json --
+{
+	"interface": [
+		{
+			"interface": "lan",
+			"up": true,
+			"l3_device": "br-lan",
+			"device": "br-lan",
+			"proto": "static",
+			"ipv4-address": [
+				{
+					"address": "192.168.1.1",
+					"mask": 24
+				}
+			]
+		},
+		{
+			"interface": "wan",
+			"up": true,
+			"l3_device": "eth1",
+			"device": "eth1",
+			"proto": "static",
+			"ipv4-address": [
+				{
+					"address": "203.0.113.2",
+					"mask": 24
+				}
+			]
+		}
+	]
+}
+-- End --
+
+-- Expect stdout --
+defaults: drop 25
+zones: lan
+zones: wan
+rules: List of month days
+redirects: Web server (reflection)
+redirects: Web server (reflection)
+redirects: Web server
+-- End --
+
+-- Expect stderr --
+[!] Section @defaults[0] option 'input' specifies invalid value 'ACEPT'
+[!] Section @defaults[0] skipped due to invalid options
+[!] Section @rule[0] (Range of month days) option 'monthdays' specifies invalid value '1-2'
+[!] Section @rule[0] (Range of month days) skipped due to invalid options
+[!] Section @rule[1] (List of month days) option 'monthdays' is not supported by fw4
+[!] Section @redirect[0] (Web server) must not have reflection zone '*', skipping
+-- End --
