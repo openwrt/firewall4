@@ -169,6 +169,8 @@ nft loads <add flowtable inet fw4 ft { devices = { "wlan0" }; counter; }>
 flowtable devices updated: refresh exits with 0
 utpl ACTION=refresh
 nft loads <>
+/dev/stdin:1:1-5: Error: refused
+table
 nft refused the update: refresh exits with 1
 utpl ACTION=refresh
 nft loads <add flowtable inet fw4 ft { devices = { "wlan1" }; counter; }>
@@ -196,9 +198,12 @@ set gone: refresh exits with 1
 nft lists set blocked
 utpl ACTION=refresh
 nft loads <>
+/dev/stdin:1:1-5: Error: refused
+table
 utpl ACTION=start
 nft loads <>
-utpl ACTION=includes
+logger -t firewall -p user.err <The ruleset failed to load.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
 nft refused the ruleset: refresh exits with 1
 utpl ACTION=refresh
 nft loads <>
@@ -223,6 +228,8 @@ nft loads <>
 flowtable devices to update: update exits with 0
 utpl ACTION=update
 nft loads <add flowtable inet fw4 ft { devices = { "wlan2" }; counter; }>
+/dev/stdin:1:1-5: Error: refused
+table
 nft refused the update: update exits with 1
 utpl ACTION=update
 nft loads <add flowtable inet fw4 ft { devices = { "wlan2" }; counter; }>
@@ -230,6 +237,8 @@ a reload would load another ruleset: update exits with 2
 utpl ACTION=update
 nft loads <table inet fw4 { reloaded }>
 utpl ACTION=includes
+/dev/stdin:1:1-5: Error: refused
+table
 nft refused the ruleset: update exits with 1
 utpl ACTION=update
 nft loads <table inet fw4 { reloaded }>

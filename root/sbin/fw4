@@ -8,6 +8,7 @@ STATE=/var/run/fw4.state
 LOADED=/var/run/fw4.loaded
 SETS=/var/run/fw4.sets
 NEXT=/var/run/fw4.next
+ERRORS=/var/run/fw4.errors
 VERBOSE=
 
 [ -e /dev/stdin ] && STDIN=/dev/stdin || STDIN=/proc/self/fd/0
@@ -35,6 +36,8 @@ snapshot() {
 }
 
 start() {
+	local rc
+
 	{
 		flock -x 1000
 
@@ -50,13 +53,32 @@ start() {
 			;;
 		esac
 
-		# Keep what nft lists after a successful load, so that a refresh
-		# can tell whether the table is still the same
 		rm -f $LOADED
 
-		ACTION=start \
-			utpl -S $MAIN | nft $VERBOSE -f $STDIN &&
-			snapshot >$LOADED
+		{
+			ACTION=start \
+				utpl -S $MAIN | nft $VERBOSE -f $STDIN
+		} 2>$ERRORS
+		rc=$?
+
+		cat $ERRORS >&2
+
+		if [ $rc != 0 ]; then
+			# Nobody sees what this prints for hotplug or procd
+			{
+				echo "The ruleset failed to load."
+				grep -i 'error: ' $ERRORS
+			} | logger -t firewall -p user.err
+
+			rm -f $ERRORS
+			return 1
+		fi
+
+		rm -f $ERRORS
+
+		# Keep what nft lists after a successful load, so that a refresh
+		# can tell whether the table is still the same
+		snapshot >$LOADED
 
 		ACTION=includes \
 			utpl -S $MAIN
@@ -206,6 +228,9 @@ Usage:
   $0 [-v] [-q] start|stop|flush|restart|reload
 
     Start, stop, flush, restart or reload the firewall respectively.
+
+    A start or reload exits with code 1 and logs the errors if the new
+    ruleset fails to load. The loaded ruleset stays in place then.
 
 
   $0 [-v] [-q] reload-sets
