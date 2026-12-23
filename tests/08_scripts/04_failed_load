@@ -1,6 +1,7 @@
 Testing that "fw4 start" and "fw4 reload" fail and log the errors when nft
 refuses the ruleset or when it cannot be rendered. The includes are not run
-then: the loaded ruleset stays in place with what they added to it.
+then: the loaded ruleset stays in place with what they added to it. A reload
+still runs after the ruleset is corrected.
 
 -- Testcase --
 {%

@@ -9,6 +9,7 @@ LOADED=/var/run/fw4.loaded
 SETS=/var/run/fw4.sets
 NEXT=/var/run/fw4.next
 ERRORS=/var/run/fw4.errors
+OLD=/var/run/fw4.old
 VERBOSE=
 
 [ -e /dev/stdin ] && STDIN=/dev/stdin || STDIN=/proc/self/fd/0
@@ -48,8 +49,8 @@ start() {
 			reload)
 				[ ! -f $STATE ] && die "The fw4 firewall does not appear to be loaded."
 
-				# Delete state to force reloading ubus state
-				rm -f $STATE
+				# Set state aside to force reloading ubus state
+				mv -f $STATE $OLD
 			;;
 		esac
 
@@ -70,11 +71,14 @@ start() {
 				grep -i 'error: ' $ERRORS
 			} | logger -t firewall -p user.err
 
-			rm -f $ERRORS
+			# There is no new state if the configuration could not be
+			# read, and without one no later reload would run
+			[ -f $STATE ] || mv -f $OLD $STATE 2>/dev/null
+			rm -f $ERRORS $OLD
 			return 1
 		fi
 
-		rm -f $ERRORS
+		rm -f $ERRORS $OLD
 
 		# Keep what nft lists after a successful load, so that a refresh
 		# can tell whether the table is still the same
