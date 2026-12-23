@@ -84,12 +84,16 @@ utpl ACTION=update
 nft loads <table inet fw4 { rendered }>
 utpl ACTION=includes
 logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
+/dev/stdin:1:1-5: Error: refused
+table
 after nft refused a ruleset:
 utpl ACTION=update
 nft loads <table inet fw4 { rendered }>
 utpl ACTION=includes
 logger -t firewall Reloading firewall due to ifupdate of wan (eth1)
 nft refused the update:
+/dev/stdin:1:1-5: Error: refused
+table
 utpl ACTION=update
 nft loads <add flowtable inet fw4 ft { devices = { "wlan0" }; }>
 logger -t firewall Reloading firewall due to ifupdate of wan (eth1)

@@ -32,7 +32,12 @@ stub flock 'exit 0'
 stub ubus 'exit 0'
 stub jsonfilter 'exit 0'
 stub firewall-init 'exit 0'
-stub logger 'echo "logger $*" >>"$T/calls"'
+stub logger '
+if [ "${@: -2:1}" = -p ]; then
+	while IFS= read -r line; do echo "logger $* <$line>"; done
+else
+	echo "logger $*"
+fi >>"$T/calls"'
 stub utpl '
 echo "utpl ACTION=$ACTION" >>"$T/calls"
 rc=$(cat "$T/rc.$ACTION" 2>/dev/null || echo 0)
@@ -69,6 +74,8 @@ case "$*" in
 	echo "nft loads <$(cat "${@: -1}")>" >>"$T/calls"
 	if [ -f "$T/nft_fails" ]; then
 		rm "$T/nft_fails"
+		echo "/dev/stdin:1:1-5: Error: refused" >&2
+		echo "table" >&2
 		exit 1
 	fi ;;
 *)
