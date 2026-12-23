@@ -47,7 +47,7 @@ if [ "$CHANGED" = 1 ] && [ $rc = 0 ]; then
 		update) rc=2 ;;
 	esac
 fi
-if [ "$ACTION" = start ] || [ $rc = 2 ]; then
+if [ "$ACTION $rc" = "start 0" ] || [ $rc = 2 ]; then
 	touch "$T/run/fw4.state"
 	cat "$T/sets" >"$T/run/fw4.sets"
 fi
