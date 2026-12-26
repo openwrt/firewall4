@@ -2164,6 +2164,16 @@ return {
 		return match(val, /^[a-zA-Z_.][a-zA-Z0-9\/_.-]*$/)?.[0];
 	},
 
+	/* A zone name only becomes a part of chain names, so that it may start with
+	 * a digit. The defines and limits, which begin with it, use zone_symbol(). */
+	parse_zonename: function(val) {
+		return match(val, /^[a-zA-Z0-9_.][a-zA-Z0-9\/_.-]*$/)?.[0];
+	},
+
+	zone_symbol: function(zone) {
+		return replace(zone.name, /^[0-9]/, '_$&');
+	},
+
 	parse_string: function(val) {
 		return "" + val;
 	},
@@ -2729,7 +2739,7 @@ return {
 		let zone = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
-			name: [ "identifier", null, REQUIRED ],
+			name: [ "zonename", null, REQUIRED ],
 			family: [ "family" ],
 
 			network: [ "device", null, PARSE_LIST ],
@@ -2772,7 +2782,7 @@ return {
 			return;
 		}
 
-		if (filter(this.state.zones, z => z.name == zone.name)?.[0]) {
+		if (filter(this.state.zones, z => this.zone_symbol(z) == this.zone_symbol(zone))?.[0]) {
 			this.warn_section(data, "has a duplicate name, ignoring section");
 			return;
 		}

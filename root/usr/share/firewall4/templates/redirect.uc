@@ -67,7 +67,7 @@
 	limit rate {{ redirect.log_limit.rate }}/{{ redirect.log_limit.unit }} log prefix {{ fw4.quote(redirect.log, true) }}
 		{%+ include("redirect.uc", { fw4, zone, redirect: { ...redirect, log: 0 } }) %}
 {%+ elif (redirect.log && zone?.log_limit): -%}
-	limit name "{{ zone.name }}.log_limit" log prefix {{ fw4.quote(redirect.log, true) }}
+	limit name "{{ fw4.zone_symbol(zone) }}.log_limit" log prefix {{ fw4.quote(redirect.log, true) }}
 		{%+ include("redirect.uc", { fw4, zone, redirect: { ...redirect, log: 0 } }) %}
 {%+ else -%}
 {%+  if (redirect.counter): -%}

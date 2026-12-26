@@ -1,0 +1,337 @@
+Testing a zone name that starts with a digit. nft takes no such name for a define
+or a limit, so these get a prefix. A second zone that would use the same names is
+ignored.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan",
+				"wan6"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1"
+		},
+		{
+			"name": "4g",
+			"network": [
+				"guest"
+			],
+			"input": "DROP",
+			"output": "ACCEPT",
+			"forward": "DROP",
+			"masq": "1",
+			"log": "1",
+			"log_limit": "5/minute"
+		},
+		{
+			"name": "_4g",
+			"device": [
+				"eth9"
+			],
+			"input": "DROP",
+			"output": "ACCEPT",
+			"forward": "DROP"
+		}
+	],
+	"forwarding": [
+		{
+			"src": "lan",
+			"dest": "4g"
+		}
+	],
+	"rule": [
+		{
+			"name": "Logged",
+			"src": "4g",
+			"proto": "tcp",
+			"dest_port": "22",
+			"target": "ACCEPT",
+			"log": "1"
+		}
+	],
+	"redirect": [
+		{
+			"name": "Forward",
+			"src": "4g",
+			"dest": "lan",
+			"proto": "tcp",
+			"src_dport": "80",
+			"dest_ip": "10.0.0.2",
+			"target": "DNAT",
+			"log": "1",
+			"reflection": "0"
+		}
+	],
+	"ipset": [
+		{
+			"name": "4set",
+			"match": [
+				"src_ip"
+			]
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+[!] Section @ipset[0] (4set) option 'name' specifies invalid value '4set'
+[!] Section @ipset[0] (4set) skipped due to invalid options
+[!] Section @zone[3] (_4g) has a duplicate name, ignoring section
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+	define _4g_devices = { "br-guest" }
+	define _4g_subnets = { 10.1.0.0/24, 192.168.27.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+
+	#
+	# Limits
+	#
+
+	limit _4g.log_limit {
+		comment "4g log limit"
+		rate 5/minute
+	}
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "br-guest" jump input_4g comment "!fw4: Handle 4g IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "br-guest" jump forward_4g comment "!fw4: Handle 4g IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "br-guest" jump output_4g comment "!fw4: Handle 4g IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		jump accept_to_4g comment "!fw4: Accept lan to 4g forwarding"
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		jump reject_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		jump reject_to_wan
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_wan {
+		iifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		oifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain input_4g {
+		tcp dport 22 limit name "_4g.log_limit" log prefix "Logged: "
+		tcp dport 22 counter accept comment "!fw4: Logged"
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump drop_from_4g
+	}
+
+	chain output_4g {
+		jump accept_to_4g
+	}
+
+	chain forward_4g {
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump drop_to_4g
+		limit name "_4g.log_limit" log prefix "drop 4g forward: "
+	}
+
+	chain accept_to_4g {
+		meta nfproto ipv4 oifname "br-guest" ct state invalid limit name "_4g.log_limit" log prefix "drop 4g invalid ct state: "
+		meta nfproto ipv4 oifname "br-guest" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "br-guest" counter accept comment "!fw4: accept 4g IPv4/IPv6 traffic"
+	}
+
+	chain drop_from_4g {
+		iifname "br-guest" limit name "_4g.log_limit" log prefix "drop 4g in: "
+		iifname "br-guest" counter drop comment "!fw4: drop 4g IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_4g {
+		oifname "br-guest" limit name "_4g.log_limit" log prefix "drop 4g out: "
+		oifname "br-guest" counter drop comment "!fw4: drop 4g IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "br-guest" jump dstnat_4g comment "!fw4: Handle 4g IPv4/IPv6 dstnat traffic"
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+		oifname "br-guest" jump srcnat_4g comment "!fw4: Handle 4g IPv4/IPv6 srcnat traffic"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+	chain dstnat_4g {
+		meta nfproto ipv4 tcp dport 80 limit name "_4g.log_limit" log prefix "Forward: "
+		meta nfproto ipv4 tcp dport 80 counter dnat 10.0.0.2 comment "!fw4: Forward"
+	}
+
+	chain srcnat_4g {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 4g traffic"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --

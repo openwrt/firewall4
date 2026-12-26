@@ -2,7 +2,7 @@
 	meta nfproto {{ fw4.nfproto(rule.family) }} {%+ endif -%}
 {%+ include("zone-match.uc", { egress, rule }) -%}
 {%+ if (verdict != "accept" && (zone.log & 1) && zone.log_limit): -%}
-	limit name "{{ zone.name }}.log_limit" log prefix "{{ verdict }} {{ zone.name }} {{ egress ? "out" : "in" }}: "
+	limit name "{{ fw4.zone_symbol(zone) }}.log_limit" log prefix "{{ verdict }} {{ zone.name }} {{ egress ? "out" : "in" }}: "
 		{%+ include("zone-verdict.uc", { fw4, zone: { ...zone, log: 0 }, rule, egress, verdict }) %}
 {%+ else -%}
 {%+  if (zone.counter): -%}

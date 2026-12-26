@@ -79,7 +79,7 @@
 	limit rate {{ rule.log_limit.rate }}/{{ rule.log_limit.unit }} log prefix {{ fw4.quote(rule.log, true) }}
 		{%+ include("rule.uc", { fw4, zone, rule: { ...rule, log: 0 } }) %}
 {%+ elif (rule.log && zone?.log_limit): -%}
-	limit name "{{ zone.name }}.log_limit" log prefix {{ fw4.quote(rule.log, true) }}
+	limit name "{{ fw4.zone_symbol(zone) }}.log_limit" log prefix {{ fw4.quote(rule.log, true) }}
 		{%+ include("rule.uc", { fw4, zone, rule: { ...rule, log: 0 } }) %}
 {%+ else -%}
 {%+  if (rule.counter): -%}

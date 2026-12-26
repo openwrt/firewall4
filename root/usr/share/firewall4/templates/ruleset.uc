@@ -84,8 +84,8 @@ table inet fw4 {
 	#
 
 {% for (let zone in fw4.zones()): %}
-	define {{ replace(zone.name, /^[0-9]/, '_$&') }}_devices = {{ fw4.set(zone.match_devices, true) }}
-	define {{ replace(zone.name, /^[0-9]/, '_$&') }}_subnets = {{ fw4.set(zone.match_subnets, true) }}
+	define {{ fw4.zone_symbol(zone) }}_devices = {{ fw4.set(zone.match_devices, true) }}
+	define {{ fw4.zone_symbol(zone) }}_subnets = {{ fw4.set(zone.match_subnets, true) }}
 
 {% endfor %}
 
@@ -95,7 +95,7 @@ table inet fw4 {
 	#
 
 {%   for (let zone in zones_with_limits): %}
-	limit {{ zone.name }}.log_limit {
+	limit {{ fw4.zone_symbol(zone) }}.log_limit {
 		comment "{{ zone.name }} log limit"
 		rate {{ zone.log_limit.rate }}/{{ zone.log_limit.unit }}
 	}
@@ -263,7 +263,7 @@ table inet fw4 {
 {%  fw4.includes('chain-append', `forward_${zone.name}`) %}
 		jump {{ zone.forward }}_to_{{ zone.name }}
 {%  if (fw4.forward_policy() != "accept" && (zone.log & 1)): %}
-		{%+ if (zone.log_limit): %}limit name "{{ zone.name }}.log_limit" {%+ endif -%}
+		{%+ if (zone.log_limit): %}limit name "{{ fw4.zone_symbol(zone) }}.log_limit" {%+ endif -%}
 		log prefix "{{ fw4.forward_policy() }} {{ zone.name }} forward: "
 {%  endif %}
 	}
