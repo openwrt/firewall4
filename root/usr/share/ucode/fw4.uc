@@ -378,6 +378,20 @@ function npt_prefixes_valid(internal, external) {
 		i.family == e.family && i.bits == e.bits;
 }
 
+/* the matches of a zone for one rule each, without the devices that a wildcard
+ * covers as well, as these would get the rule twice */
+function zone_matches(zone) {
+	let covered = (dev) => length(filter(zone.match_rules, m => {
+		let pattern = m.devices_pos?.[0];
+
+		return dev != pattern && substr(pattern, -1) == "*" && index(dev, rtrim(pattern, "*")) == 0;
+	}));
+
+	return filter(map(zone.match_rules, m => ({
+		...m, devices_pos: m.devices_pos ? filter(m.devices_pos, dev => !covered(dev)) : null
+	})), m => !m.devices_pos || length(m.devices_pos));
+}
+
 let is_family = (x, v) => (!x.family || x.family == v);
 let family_is_ipv4 = (x) => (!x.family || x.family == 4);
 let family_is_ipv6 = (x) => (!x.family || x.family == 6);
@@ -2891,8 +2905,10 @@ return {
 
 			device.wildcard = !!m[2];
 
-			if (!device.invert && device.wildcard)
-				push(devices, [ [ device.device ], plain_invert_devices, wildcard_invert_devices ]);
+			if (!device.invert && device.wildcard) {
+				if (!length(filter(devices, group => group[0][0] == device.device)))
+					push(devices, [ [ device.device ], plain_invert_devices, wildcard_invert_devices ]);
+			}
 			else if (!device.invert)
 				push(plain_devices, device.device);
 			else if (device.wildcard)
@@ -3229,6 +3245,9 @@ return {
 				push(r.setmatches ||= [], { ...e.match, name: e.set.name, fields: set_types });
 			}
 
+			/* the zones that the rule has to match itself */
+			let match_src, match_dest;
+
 			if (r.target == "notrack") {
 				r.chain = `notrack_${r.src.zone.name}`;
 				r.src.zone.dflags.notrack = true;
@@ -3249,15 +3268,14 @@ return {
 				else
 					r.chain = "mangle_output";
 
-				if (r.src?.zone) {
-					r.src.zone.dflags[r.target] = true;
-					r.iifnames = null_if_empty(r.src.zone.match_devices);
-				}
+				match_src = r.src?.zone;
+				match_dest = r.dest?.zone;
 
-				if (r.dest?.zone) {
-					r.dest.zone.dflags[r.target] = true;
-					r.oifnames = null_if_empty(r.dest.zone.match_devices);
-				}
+				if (match_src)
+					match_src.dflags[r.target] = true;
+
+				if (match_dest)
+					match_dest.dflags[r.target] = true;
 			}
 			else {
 				r.chain = "output";
@@ -3286,12 +3304,33 @@ return {
 				}
 				else if (r.target == "reject")
 					r.jump_chain = "handle_reject";
+
+				/* that chain matches the zone, but some rules log ahead of it or have none */
+				if (r.src && (r.log || !r.target))
+					match_dest = r.dest?.zone;
 			}
 
-			if (r.device)
+			if (r.device) {
 				r[r.direction ? "oifnames" : "iifnames"] = [ r.device.device ];
 
-			push(this.state.rules ||= [], r);
+				if (r.direction)
+					match_dest = null;
+				else
+					match_src = null;
+			}
+
+			/* A zone without devices matches nothing, so it gets no rule. One of
+			 * several device groups or families gets one for each of them. */
+			for (let src_match in match_src ? zone_matches(match_src) : [ null ]) {
+				for (let dest_match in match_dest ? zone_matches(match_dest) : [ null ]) {
+					let families = filter([ family, src_match?.family, dest_match?.family ], f => f);
+
+					if (!length(filter(families, f => f != families[0])))
+						push(this.state.rules ||= [], {
+							...r, src_match, dest_match, family: families[0] ?? family
+						});
+				}
+			}
 		};
 
 		for (let proto in rule.proto) {

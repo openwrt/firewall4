@@ -255,9 +255,9 @@ table inet fw4 {
 		type filter hook forward priority filter; policy drop;
 
 		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
-		tcp dport 1005 limit name "lan.log_limit" log prefix "@rule[4]: "
-		tcp dport 1005 counter comment "!fw4: @rule[4]"
-		tcp dport 1006 counter comment "!fw4: @rule[5]"
+		oifname "br-lan" tcp dport 1005 limit name "lan.log_limit" log prefix "@rule[4]: "
+		oifname "br-lan" tcp dport 1005 counter comment "!fw4: @rule[4]"
+		oifname "br-lan" tcp dport 1006 counter comment "!fw4: @rule[5]"
 		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
 		meta nfproto ipv4 iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4 forward traffic"
 		iifname "br-guest" jump forward_guest comment "!fw4: Handle guest IPv4/IPv6 forward traffic"

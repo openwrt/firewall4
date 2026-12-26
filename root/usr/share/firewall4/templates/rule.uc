@@ -6,6 +6,12 @@
 	iifname {{ fw4.set(rule.iifnames) }} {%+ endif -%}
 {%+ if (rule.oifnames): -%}
 	oifname {{ fw4.set(rule.oifnames) }} {%+ endif -%}
+{%+ if (rule.src_match): -%}
+	{%+ include("zone-match.uc", { fw4, egress: false, rule: rule.src_match }) -%}
+{%+ endif -%}
+{%+ if (rule.dest_match): -%}
+	{%+ include("zone-match.uc", { fw4, egress: true, rule: rule.dest_match }) -%}
+{%+ endif -%}
 {%+ if (rule.saddrs_pos): -%}
 	{{ fw4.ipproto(rule.family) }} saddr {{ fw4.set(rule.saddrs_pos) }} {%+ endif -%}
 {%+ if (rule.saddrs_neg): -%}
