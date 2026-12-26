@@ -346,19 +346,17 @@ function subnets_group_by_masking(x) {
 }
 
 function ensure_tcpudp(x) {
-	if (length(filter(x, p => (p.name == "tcp" || p.name == "udp"))))
-		return true;
-
-	let rest = filter(x, p => !p.any),
+	let ported = filter(x, p => (p.name == "tcp" || p.name == "udp")),
+	    rest = filter(x, p => (!p.any && p.name != "tcp" && p.name != "udp")),
 	    any = filter(x, p => p.any);
 
-	if (length(any) && !length(rest)) {
+	if (length(any) && (length(ported) || !length(rest))) {
 		splice(x, 0);
-		push(x, { name: "tcp" }, { name: "udp" });
+		push(x, ...rest, { name: "tcp" }, { name: "udp" });
 		return true;
 	}
 
-	return false;
+	return length(ported) > 0;
 }
 
 /* RFC 6296 maps one prefix to one prefix of the same length */
@@ -2852,6 +2850,18 @@ return {
 			return;
 		}
 
+		if ((rule.src_port || rule.dest_port) && !length(filter(rule.proto, p => p.invert)) && !ensure_tcpudp(rule.proto)) {
+			if (!(rule.target in [ "drop", "reject" ])) {
+				this.warn_section(data, "specifies ports but no UDP/TCP protocol, ignoring section");
+				return;
+			}
+
+			/* without the rule, all of the traffic would pass */
+			this.warn_section(data, "specifies ports but no UDP/TCP protocol, ignoring the ports");
+			delete rule.src_port;
+			delete rule.dest_port;
+		}
+
 		let protos_neg = filter(rule.proto, p => p.invert);
 
 		if (length(protos_neg)) {
@@ -3164,6 +3174,11 @@ return {
 		}
 		else if (!redir.enabled) {
 			this.warn_section(data, "is disabled, ignoring section");
+			return;
+		}
+
+		if ((redir.src_port || redir.src_dport || redir.dest_port) && !ensure_tcpudp(redir.proto)) {
+			this.warn_section(data, "specifies ports but no UDP/TCP protocol, ignoring section");
 			return;
 		}
 
