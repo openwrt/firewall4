@@ -137,6 +137,7 @@ config rule
 	option src		wan
 	option dest		lan
 	option proto		esp
+	option family		ipv6
 	option target		ACCEPT
 
 config rule
@@ -145,6 +146,7 @@ config rule
 	option dest		lan
 	option dest_port	500
 	option proto		udp
+	option family		ipv6
 	option target		ACCEPT
 
 
