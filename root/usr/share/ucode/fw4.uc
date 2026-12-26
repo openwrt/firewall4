@@ -757,6 +757,40 @@ return {
 		return sets;
 	},
 
+	// The loaded sets that nft refuses to declare as the configuration has
+	// them now. A flush of the table keeps the sets, and those keep their
+	// type, their flags and whether they count. nft adds the flag "dynamic"
+	// to a set that a rule fills, which does not get in the way.
+	changed_sets: function() {
+		let describe = (types, flags, counters) =>
+			join(" ", [ ...to_array(types), "/", ...sort(filter(to_array(flags), f => f != "dynamic")), counters ? "counter" : "" ]);
+		let sets = {}, names = [];
+
+		if (!length(this.ipsets()))
+			return names;
+
+		for (let set in this.ipsets())
+			sets[set.name] = set;
+
+		for (let item in nft_json_command("list", "sets", "inet")) {
+			let set = item.set;
+			let config = (set?.table == "fw4") ? sets[set.name] : null;
+
+			if (!config)
+				continue;
+
+			// nft refuses an entry within one that is loaded already, unless
+			// it merges them, which it only does for a single field
+			let clashes = config.interval && length(config.types) > 1 && (config.loadfile || length(config.entries));
+
+			if (clashes ||
+			    describe(config.types, config.flags, config.counters) != describe(set.type, set.flags, length(filter(set.stmt, s => exists(s, "counter")))))
+				push(names, set.name);
+		}
+
+		return names;
+	},
+
 	loaded_flowtables: function() {
 		let names = [];
 
@@ -790,9 +824,9 @@ return {
 		if (this.has_includes())
 			return null;
 
-		// these lines depend on the flowtables being loaded, not on what
-		// gets loaded
-		let desc = this.replace_flowtable_deletes(ruleset, "");
+		// these lines depend on the flowtables and sets being loaded, not on
+		// what gets loaded
+		let desc = replace(this.replace_flowtable_deletes(ruleset, ""), /delete set inet fw4 [^ \n]+\n/g, "");
 
 		return this.strip_flowtable_devices(desc);
 	},

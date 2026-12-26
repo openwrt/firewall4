@@ -10,6 +10,9 @@ flush table inet fw4
 {% for (let name in fw4.loaded_flowtables()): %}
 delete flowtable inet fw4 {{ name }}
 {% endfor %}
+{% for (let name in fw4.changed_sets()): %}
+delete set inet fw4 {{ name }}
+{% endfor %}
 {% fw4.includes('ruleset-prepend') %}
 
 table inet fw4 {
