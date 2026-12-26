@@ -88,7 +88,7 @@ elements blocked
 check "set gone"
 
 sets
-nft_fails
+nft_fails 2
 fw4 -q reload
 calls
 check "nft refused the ruleset"
@@ -201,6 +201,8 @@ nft loads <>
 /dev/stdin:1:1-5: Error: refused
 table
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>

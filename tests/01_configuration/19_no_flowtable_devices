@@ -1,0 +1,61 @@
+Testing that NO_DEVICES leaves out the devices of the flowtable and nothing
+else: the flowtable and the rule that uses it are there for a later update,
+which adds the devices.
+
+-- Testcase --
+{%
+	let main = "./root/usr/share/firewall4/main.uc";
+	let rendered = (no_devices) => split(render(() => include(main, {
+		getenv: (name) => ({ ACTION: 'print', NO_DEVICES: no_devices })[name]
+	})), "\n");
+
+	let full = rendered(null), bare = rendered('1');
+
+	for (let line in full)
+		if (index(line, "flowtable ft") >= 0 || index(line, "@ft") >= 0)
+			print(`${(line in bare) ? "both" : "full"}:${line}\n`);
+
+	print("left out:\n");
+
+	for (let line in full)
+		if (!(line in bare))
+			print(line, "\n");
+
+	print(`${length(full) - length(bare)} line less\n`);
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"defaults": [
+		{
+			"flow_offloading": "1"
+		}
+	],
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"auto_helper": 0
+		},
+		{
+			"name": "wan",
+			"network": "wan",
+			"masq": "1",
+			"auto_helper": 0
+		}
+	]
+}
+-- End --
+
+-- Expect stdout --
+both:	flowtable ft {
+both:		meta l4proto { tcp, udp } flow offload @ft;
+left out:
+		devices = { "eth0", "eth1", "pppoe-wan" };
+1 line less
+-- End --

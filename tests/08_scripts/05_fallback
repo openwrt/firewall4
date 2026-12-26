@@ -19,20 +19,20 @@ run() {
 	calls
 }
 
-nft_fails
+nft_fails 2
 run "boot, no interface is up" fw4 -q start
 
 table 'chain forward { counter packets 1 bytes 84 drop comment "!fw4 fallback: the ruleset failed to load" }'
 answer fallback 0 'iifname "br-lan" accept
 iifname "eth1" drop'
-nft_fails
+nft_fails 2
 run "lan comes up" hotplug ACTION=ifup INTERFACE=lan DEVICE=br-lan
 
 answer fallback 0 'iifname "refused" accept
 iifname "br-lan" accept
 iifname "refused" drop
 accept'
-nft_fails
+nft_fails 2
 run "nft refuses rules of the zones" fw4 -q reload
 
 answer fallback 0 'iifname "br-lan" accept'
@@ -43,16 +43,16 @@ answer start 0
 run "ruleset corrected" fw4 -q reload
 
 table 'chain forward { type filter hook forward priority filter; policy drop; meta l4proto tcp counter jump accept_to_wan comment "!fw4: fallback: the ruleset failed to load" }'
-nft_fails
+nft_fails 2
 run "a ruleset is loaded" fw4 -q reload
 
-nft_fails
+nft_fails 2
 run "a ruleset is loaded, restart" fw4 -q restart
 
 table
 fw4 stop
 calls >/dev/null
-nft_fails
+nft_fails 2
 run "stopped, restart" fw4 -q restart
 
 fw4 stop
@@ -63,7 +63,7 @@ run "the same again after an ifup" hotplug ACTION=ifup INTERFACE=lan DEVICE=br-l
 answer start 0
 
 table
-nft_fails 2
+nft_fails 3
 run "a ruleset is loaded, but nft fails to list it" fw4 -q reload
 -- End --
 
@@ -71,6 +71,8 @@ run "a ruleset is loaded, but nft fails to list it" fw4 -q reload
 == boot, no interface is up:
 exit 1
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
@@ -87,6 +89,8 @@ logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
 exit 1
 logger -t firewall Reloading firewall due to ifup of lan (br-lan)
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
@@ -105,6 +109,8 @@ logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
 exit 1
 utpl ACTION=start
 nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
 nft loads <delete table inet fw4
@@ -122,6 +128,8 @@ logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
 == the configuration cannot be read:
 exit 1
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 nft loads <delete table inet fw4
@@ -143,15 +151,21 @@ utpl ACTION=includes
 exit 1
 utpl ACTION=start
 nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
 == a ruleset is loaded, restart:
 exit 1
 utpl ACTION=print
 nft loads <>
+utpl ACTION=print NO_DEVICES
+nft loads <>
 == stopped, restart:
 exit 1
 utpl ACTION=print
+nft loads <>
+utpl ACTION=print NO_DEVICES
 nft loads <>
 nft loads <
 add table inet fw4
@@ -166,6 +180,8 @@ logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
 == stopped, the configuration cannot be read:
 exit 1
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 nft loads <
@@ -183,6 +199,8 @@ exit 1
 logger -t firewall Reloading firewall due to ifup of lan (br-lan)
 utpl ACTION=start
 nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 nft loads <
 add table inet fw4
@@ -197,6 +215,8 @@ logger -t firewall -p user.err Forwarding is blocked until a ruleset loads.
 == a ruleset is loaded, but nft fails to list it:
 exit 1
 utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
 nft loads <>
 logger -t firewall -p user.err <The ruleset failed to load.>
 logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>

@@ -1,0 +1,90 @@
+Testing that "fw4" loads the ruleset without the devices of the flowtable
+when nft refuses it with them, and adds them on their own. If nft refuses
+that as well, the rules stay in place and the errors are logged.
+
+-- Testcase --
+{%
+	print(mocklib.run(`tests/lib/fw4-shell ${MOCK_SEARCH_PATH[0]}/scenario.sh`));
+%}
+-- End --
+
+-- File scenario.sh --
+run() {
+	echo "== $1:"
+	shift
+	fw4 "$@"
+	echo "exit $?"
+	calls
+}
+
+# what a refresh prints and returns for a ruleset with includes
+answer refresh 1 'add flowtable inet fw4 ft { devices }'
+
+nft_fails
+run "nft takes the devices on their own" start
+
+nft_answers 1 0 1
+run "nft refuses the devices" reload
+
+nft_answers 1 0 1
+run "the same without messages of fw4" -q reload
+
+nft_answers 1 0 1 0 1
+run "restart" restart
+-- End --
+
+-- Expect stdout --
+== nft takes the devices on their own:
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
+utpl ACTION=refresh
+nft loads <add flowtable inet fw4 ft { devices }>
+utpl ACTION=includes
+== nft refuses the devices:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
+utpl ACTION=refresh
+nft loads <add flowtable inet fw4 ft { devices }>
+logger -t firewall -p user.err <The ruleset is loaded, but without flow offloading: nft refused the devices of the flowtable.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+utpl ACTION=includes
+== the same without messages of fw4:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 0
+utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
+utpl ACTION=refresh
+nft loads <add flowtable inet fw4 ft { devices }>
+logger -t firewall -p user.err <The ruleset is loaded, but without flow offloading: nft refused the devices of the flowtable.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+utpl ACTION=includes
+== restart:
+/dev/stdin:1:1-5: Error: refused
+table
+exit 0
+utpl ACTION=print
+nft loads <>
+utpl ACTION=print NO_DEVICES
+nft loads <>
+nft delete table inet fw4
+utpl ACTION=start
+nft loads <>
+utpl ACTION=start NO_DEVICES
+nft loads <>
+utpl ACTION=refresh
+nft loads <add flowtable inet fw4 ft { devices }>
+logger -t firewall -p user.err <The ruleset is loaded, but without flow offloading: nft refused the devices of the flowtable.>
+logger -t firewall -p user.err </dev/stdin:1:1-5: Error: refused>
+utpl ACTION=includes
+-- End --

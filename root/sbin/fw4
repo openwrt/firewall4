@@ -85,6 +85,11 @@ fallback() {
 	logger -t firewall -p user.err "Forwarding is blocked until a ruleset loads."
 }
 
+load() {
+	ACTION=start NO_DEVICES=$1 \
+		utpl -S $MAIN | nft $VERBOSE -f $STDIN
+}
+
 start() {
 	local rc
 
@@ -105,11 +110,34 @@ start() {
 
 		rm -f $LOADED
 
-		{
-			ACTION=start \
-				utpl -S $MAIN | nft $VERBOSE -f $STDIN
-		} 2>$ERRORS
+		load 2>$ERRORS
 		rc=$?
+
+		# One device that the flowtable cannot have, because another
+		# flowtable of the table has it for example, makes nft refuse
+		# all the rules. Load them without the devices then, and let a
+		# refresh add those.
+		if [ $rc != 0 ]; then
+			rm -f $STATE
+
+			if load 1 2>$NEXT; then
+				rc=0
+
+				if { ACTION=refresh utpl -S $MAIN 2>/dev/null || :; } |
+				   nft $VERBOSE -f $STDIN 2>/dev/null; then
+					mv -f $NEXT $ERRORS
+				else
+					# The errors of the first load name the file
+					# that has the other flowtable
+					{
+						echo "The ruleset is loaded, but without flow offloading: nft refused the devices of the flowtable."
+						grep -i 'error: ' $ERRORS
+					} | logger -t firewall -p user.err
+				fi
+			fi
+
+			rm -f $NEXT
+		fi
 
 		cat $ERRORS >&2
 
@@ -141,7 +169,7 @@ start() {
 }
 
 print() {
-	ACTION=print \
+	ACTION=print NO_DEVICES=$1 \
 		utpl -S $MAIN
 }
 
@@ -252,7 +280,9 @@ case "$1" in
 		flush
 	;;
 	restart)
-		QUIET=1 print | nft ${VERBOSE} -c -f $STDIN || {
+		# The start copes with refused devices of the flowtable
+		QUIET=1 print 2>/dev/null | nft ${VERBOSE} -c -f $STDIN 2>/dev/null ||
+		QUIET=1 print 1 | nft ${VERBOSE} -c -f $STDIN || {
 			# There is no ruleset to keep after a stop
 			{ flock -x 1000; fallback; } 1000>$LOCK
 			die "The rendered ruleset contains errors, not doing firewall restart."
@@ -293,6 +323,10 @@ Usage:
     there is none, also for a restart, a fallback is loaded that
     forwards nothing and accepts only traffic from zones with the
     input policy "accept".
+
+    If nft refuses only the devices of the flowtable, for example one
+    that is in another flowtable as well, the ruleset is loaded without
+    flow offloading and the errors are logged.
 
 
   $0 [-v] [-q] reload-sets

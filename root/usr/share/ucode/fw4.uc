@@ -791,7 +791,11 @@ return {
 		// gets loaded
 		let desc = this.replace_flowtable_deletes(ruleset, "");
 
-		return replace(desc, flowtable_devices_re, "\n");
+		return this.strip_flowtable_devices(desc);
+	},
+
+	strip_flowtable_devices: function(ruleset) {
+		return replace(ruleset, flowtable_devices_re, "\n");
 	},
 
 	// Leave the flowtables from include files loaded, and put "statement"

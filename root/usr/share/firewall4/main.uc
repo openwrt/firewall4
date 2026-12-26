@@ -55,7 +55,9 @@ function reload_sets() {
 function render_ruleset(use_statefile) {
 	fw4.load(use_statefile);
 
-	return render("templates/ruleset.uc", { fw4, type, exists, length, include });
+	let ruleset = render("templates/ruleset.uc", { fw4, type, exists, length, include });
+
+	return getenv("NO_DEVICES") ? fw4.strip_flowtable_devices(ruleset) : ruleset;
 }
 
 function load_ruleset() {

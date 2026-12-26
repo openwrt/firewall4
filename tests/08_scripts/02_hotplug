@@ -37,7 +37,7 @@ table
 event "table gone" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1
 
 table "table inet fw4 { loaded }"
-nft_fails
+nft_fails 2
 fw4 -q reload
 calls >/dev/null
 event "after nft refused a ruleset" ACTION=ifupdate INTERFACE=wan DEVICE=eth1 IFUPDATE_DATA=1

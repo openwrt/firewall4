@@ -14,7 +14,10 @@
 #                  update returns for a changed table
 #   nft_fails [n]  let nft refuse the next n rulesets or transactions
 #                  (default 1); it always refuses to add a rule with the
-#                  word "refused"
+#                  word "refused". A start, reload or restart tries a
+#                  refused ruleset again without the flowtable devices.
+#   nft_answers <code>...
+#                  exit codes of nft for the next rulesets or transactions
 #   var_full       let /var be full for the next output of utpl
 #   hotplug <var=value>...
 #                  run the interface hotplug script
@@ -41,7 +44,7 @@ else
 	echo "logger $*"
 fi >>"$T/calls"'
 stub utpl '
-echo "utpl ACTION=$ACTION" >>"$T/calls"
+echo "utpl ACTION=$ACTION${NO_DEVICES:+ NO_DEVICES}" >>"$T/calls"
 rc=$(cat "$T/rc.$ACTION" 2>/dev/null || echo 0)
 if [ "$CHANGED" = 1 ] && [ $rc = 0 ]; then
 	case "$ACTION" in
@@ -80,8 +83,9 @@ case "$*" in
 	cat "$T/set.$set" ;;
 *-f*)
 	echo "nft loads <$(cat "${@: -1}")>" >>"$T/calls"
-	if [ -s "$T/nft_fails" ]; then
-		sed -i 1d "$T/nft_fails"
+	rc=$(sed -n 1p "$T/nft_answers" 2>/dev/null)
+	sed -i 1d "$T/nft_answers" 2>/dev/null
+	if [ "${rc:-0}" != 0 ]; then
 		echo "/dev/stdin:1:1-5: Error: refused" >&2
 		echo "table" >&2
 		exit 1
@@ -117,8 +121,12 @@ answer() {
 }" >"$T/out.$1"
 }
 
+nft_answers() {
+	printf '%s\n' "$@" >"$T/nft_answers"
+}
+
 nft_fails() {
-	seq "${1:-1}" >"$T/nft_fails"
+	nft_answers $(yes 1 | head -n "${1:-1}")
 }
 
 var_full() {
