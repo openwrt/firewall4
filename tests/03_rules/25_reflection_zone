@@ -1,0 +1,312 @@
+Testing the source address rewrite for a reflection zone that is not the zone
+of the server. The rewrite belongs into the zone that the packets leave
+through, the one of the server.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan",
+				"wan6"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1"
+		},
+		{
+			"name": "guest",
+			"network": [
+				"guest"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT"
+		}
+	],
+	"redirect": [
+		{
+			"name": "Web server",
+			"src": "wan",
+			"src_dport": "80",
+			"dest": "lan",
+			"dest_ip": "192.168.26.10",
+			"proto": "tcp",
+			"target": "DNAT",
+			"reflection_zone": [
+				"lan",
+				"guest"
+			]
+		},
+		{
+			"name": "Internal source",
+			"src": "wan",
+			"src_dport": "81",
+			"dest": "lan",
+			"dest_ip": "192.168.26.10",
+			"proto": "tcp",
+			"target": "DNAT",
+			"reflection_zone": [
+				"guest"
+			],
+			"reflection_src": "internal"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+	define guest_devices = { "br-guest" }
+	define guest_subnets = { 10.1.0.0/24, 192.168.27.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "br-guest" jump input_guest comment "!fw4: Handle guest IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "br-guest" jump forward_guest comment "!fw4: Handle guest IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "br-guest" jump output_guest comment "!fw4: Handle guest IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump reject_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump reject_to_wan
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_wan {
+		iifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		oifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain input_guest {
+		ct status dnat accept comment "!fw4: Accept port redirections"
+		jump reject_from_guest
+	}
+
+	chain output_guest {
+		jump accept_to_guest
+	}
+
+	chain forward_guest {
+		ct status dnat accept comment "!fw4: Accept port forwards"
+		jump reject_to_guest
+	}
+
+	chain accept_to_guest {
+		oifname "br-guest" counter accept comment "!fw4: accept guest IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_guest {
+		iifname "br-guest" counter jump handle_reject comment "!fw4: reject guest IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_guest {
+		oifname "br-guest" counter jump handle_reject comment "!fw4: reject guest IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "br-lan" jump dstnat_lan comment "!fw4: Handle lan IPv4/IPv6 dstnat traffic"
+		iifname "pppoe-wan" jump dstnat_wan comment "!fw4: Handle wan IPv4/IPv6 dstnat traffic"
+		iifname "br-guest" jump dstnat_guest comment "!fw4: Handle guest IPv4/IPv6 dstnat traffic"
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "br-lan" jump srcnat_lan comment "!fw4: Handle lan IPv4/IPv6 srcnat traffic"
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+	}
+
+	chain dstnat_lan {
+		ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 10.11.12.194 tcp dport 80 dnat 192.168.26.10 comment "!fw4: Web server (reflection)"
+	}
+
+	chain srcnat_lan {
+		ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 192.168.26.10 tcp dport 80 snat 192.168.26.1 comment "!fw4: Web server (reflection)"
+		ct status dnat ip saddr { 10.1.0.0/24, 192.168.27.0/24 } ip daddr 192.168.26.10 tcp dport 80 snat 10.1.0.1 comment "!fw4: Web server (reflection)"
+		ct status dnat ip saddr { 10.1.0.0/24, 192.168.27.0/24 } ip daddr 192.168.26.10 tcp dport 81 snat 10.1.0.1 comment "!fw4: Internal source (reflection)"
+	}
+
+	chain dstnat_wan {
+		meta nfproto ipv4 tcp dport 80 counter dnat 192.168.26.10 comment "!fw4: Web server"
+		meta nfproto ipv4 tcp dport 81 counter dnat 192.168.26.10 comment "!fw4: Internal source"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+	chain dstnat_guest {
+		ip saddr { 10.1.0.0/24, 192.168.27.0/24 } ip daddr 10.11.12.194 tcp dport 80 dnat 192.168.26.10 comment "!fw4: Web server (reflection)"
+		ip saddr { 10.1.0.0/24, 192.168.27.0/24 } ip daddr 10.11.12.194 tcp dport 81 dnat 192.168.26.10 comment "!fw4: Internal source (reflection)"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --

@@ -261,7 +261,6 @@ table inet fw4 {
 		type nat hook postrouting priority srcnat; policy accept;
 		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
 		oifname "br-lan" jump srcnat_lan comment "!fw4: Handle lan IPv4/IPv6 srcnat traffic"
-		oifname "br-guest" jump srcnat_guest comment "!fw4: Handle guest IPv4/IPv6 srcnat traffic"
 	}
 
 	chain dstnat_wan {
@@ -280,17 +279,14 @@ table inet fw4 {
 
 	chain srcnat_lan {
 		ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 tcp dport 22 snat 2001:db8:1000:1::1 comment "!fw4: Mask rule #3 (reflection)"
+		ct status dnat ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 tcp dport 22 snat 2001:db8:1000:2::1 comment "!fw4: Mask rule #3 (reflection)"
 		ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 udp dport 22 snat 2001:db8:1000:1::1 comment "!fw4: Mask rule #3 (reflection)"
+		ct status dnat ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 udp dport 22 snat 2001:db8:1000:2::1 comment "!fw4: Mask rule #3 (reflection)"
 	}
 
 	chain dstnat_guest {
 		meta l4proto tcp ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr & ::ffff == ::9 dnat [::99]:22 comment "!fw4: Mask rule #3 (reflection)"
 		meta l4proto udp ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr & ::ffff == ::9 dnat [::99]:22 comment "!fw4: Mask rule #3 (reflection)"
-	}
-
-	chain srcnat_guest {
-		ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 tcp dport 22 snat 2001:db8:1000:2::1 comment "!fw4: Mask rule #3 (reflection)"
-		ip6 saddr { 2001:db8:1000::/60, fd63:e2f:f706::/60 } ip6 daddr ::99 udp dport 22 snat 2001:db8:1000:2::1 comment "!fw4: Mask rule #3 (reflection)"
 	}
 
 

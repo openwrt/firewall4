@@ -3497,14 +3497,19 @@ return {
 								refredir.src = rzone;
 								refredir.dest = null;
 								refredir.target = "dnat";
+								refredir.redirected = false;
 
 								for (let saddrs in subnets_group_by_masking(iaddrs[i]))
 									for (let daddrs in subnets_group_by_masking(ipset_only ? null : eaddrs[i]))
 										add_rule(i ? 6 : 4, proto, saddrs, daddrs, rip[i], sport, dport, rport, refsets, refredir);
 
+								/* the packets leave through the zone of the server */
 								refredir.src = null;
-								refredir.dest = rzone;
+								refredir.dest = redir.dest;
 								refredir.target = "snat";
+
+								/* another zone also reaches the server directly, by its own address */
+								refredir.redirected = (rzone.zone.name != redir.dest?.zone?.name);
 
 								for (let daddrs in subnets_group_by_masking(rip[i]))
 									for (let saddrs in subnets_group_by_masking(iaddrs[i]))

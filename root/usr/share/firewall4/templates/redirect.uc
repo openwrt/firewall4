@@ -4,6 +4,8 @@
 	meta l4proto {{
 		(redirect.proto.name == 'icmp' && redirect.family == 6) ? 'ipv6-icmp' : redirect.proto.name
 	}} {%+ endif -%}
+{%+ if (redirect.redirected): -%}
+	ct status dnat {%+ endif -%}
 {%+ if (redirect.device): -%}
 	{{ (redirect.target == "dnat") ? "iifname" : "oifname" }} {{ fw4.quote(redirect.device, true) }} {%+ endif -%}
 {%+ if (redirect.saddrs_pos): -%}
