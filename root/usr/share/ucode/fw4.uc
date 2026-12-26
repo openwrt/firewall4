@@ -1228,7 +1228,7 @@ return {
 			if (res !== res)
 				return false;
 
-			if (type(res) == "object" && res.invert && (flags & NO_INVERT)) {
+			if ((flags & NO_INVERT) && length(filter(to_array(res), r => r.invert))) {
 				this.warn_section(s, `option '${key}' must not be negated`);
 				return false;
 			}
@@ -3129,7 +3129,7 @@ return {
 			ipset: [ "setmatch", null, PARSE_LIST | LITERAL_LIST ],
 			helper: [ "cthelper", null, NO_INVERT ],
 
-			proto: [ "protocol", "tcpudp", PARSE_LIST | FLATTEN_LIST ],
+			proto: [ "protocol", "tcpudp", PARSE_LIST | FLATTEN_LIST | NO_INVERT ],
 
 			src_ip: [ "network" ],
 			src_mac: [ "mac", null, PARSE_LIST ],
@@ -3560,7 +3560,7 @@ return {
 
 			ipset: [ "setmatch", null, UNSUPPORTED ],
 
-			proto: [ "protocol", "all", PARSE_LIST | FLATTEN_LIST ],
+			proto: [ "protocol", "all", PARSE_LIST | FLATTEN_LIST | NO_INVERT ],
 
 			src_ip: [ "network" ],
 			src_port: [ "port" ],
