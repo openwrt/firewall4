@@ -86,11 +86,31 @@ config rule
 	list icmp_type		time-exceeded
 	list icmp_type		bad-header
 	list icmp_type		unknown-header-type
+	option limit		1000/sec
+	option family		ipv6
+	option target		ACCEPT
+
+# Neighbour discovery has no limit, or a flood from the internet could use it
+# up and end the IPv6 connection. The kernel only takes these messages from
+# the same link (hop limit 255).
+config rule
+	option name		Allow-ICMPv6-ND
+	option src		wan
+	option proto		icmp
 	list icmp_type		router-solicitation
 	list icmp_type		neighbour-solicitation
-	list icmp_type		router-advertisement
 	list icmp_type		neighbour-advertisement
-	option limit		1000/sec
+	option family		ipv6
+	option target		ACCEPT
+
+# odhcp6c gets router advertisements ahead of the hop limit check. No router
+# forwards packets from a link-local address.
+config rule
+	option name		Allow-ICMPv6-RA
+	option src		wan
+	option proto		icmp
+	option src_ip		fe80::/10
+	list icmp_type		router-advertisement
 	option family		ipv6
 	option target		ACCEPT
 
