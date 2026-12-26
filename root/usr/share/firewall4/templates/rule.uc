@@ -48,14 +48,14 @@
 	limit rate{% if (rule.limit.invert): %} over{% endif %} {{ rule.limit.rate }}/{{ rule.limit.unit }}
 	{%- if (rule.limit_burst): %} burst {{ rule.limit_burst }} packets{% endif %} {%+ endif -%}
 {%+ if (rule.start_date && rule.stop_date): -%}
-	meta time {{ fw4.datestamp(rule.start_date) }}-{{ fw4.datestamp(rule.stop_date) }} {%+
+	meta time {{ fw4.datestamp(rule.start_date, rule.utc_time) }}-{{ fw4.datestamp(rule.stop_date, rule.utc_time) }} {%+
    elif (rule.start_date): -%}
-	meta time >= {{ fw4.datestamp(rule.start_date) }} {%+
+	meta time >= {{ fw4.datestamp(rule.start_date, rule.utc_time) }} {%+
    elif (rule.stop_date): -%}
-	meta time <= {{ fw4.datestamp(rule.stop_date) }} {%+
+	meta time <= {{ fw4.datestamp(rule.stop_date, rule.utc_time) }} {%+
    endif -%}
 {%+ if (rule.start_time || rule.stop_time): -%}
-	meta hour {{ fw4.hours(rule.start_time, rule.stop_time) }} {%+ endif -%}
+	meta hour {{ fw4.hours(rule.start_time, rule.stop_time, rule.utc_time) }} {%+ endif -%}
 {%+ if (rule.weekdays): -%}
 	meta day{% if (rule.weekdays.invert): %} !={% endif %} {{ fw4.set(rule.weekdays.days) }} {%+ endif -%}
 {%+ if (rule.mark && rule.mark.mask < 0xFFFFFFFF): -%}

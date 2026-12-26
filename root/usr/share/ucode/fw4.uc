@@ -2359,7 +2359,14 @@ return {
 		}
 	},
 
-	datetime: function(stamp) {
+	/* nft takes a plain number for UTC and any other notation for local time */
+	datetime: function(stamp, utc) {
+		if (utc)
+			return sprintf('"%d"', timegm({
+				year: stamp.year, mon: stamp.month, mday: stamp.day,
+				hour: stamp.hour, min: stamp.min, sec: stamp.sec
+			}));
+
 		return sprintf('"%04d-%02d-%02d %02d:%02d:%02d"',
 		               stamp.year, stamp.month, stamp.day,
 		               stamp.hour, stamp.min, stamp.sec);
@@ -2369,19 +2376,22 @@ return {
 		return sprintf('"%04d-%02d-%02d"', stamp.year, stamp.month, stamp.day);
 	},
 
-	datestamp: function(stamp) {
-		return exists(stamp, 'hour') ? this.datetime(stamp) : this.date(stamp);
+	datestamp: function(stamp, utc) {
+		return exists(stamp, 'hour') ? this.datetime(stamp, utc) : this.date(stamp);
 	},
 
-	time: function(stamp) {
+	time: function(stamp, utc) {
+		if (utc)
+			return sprintf('"%d"', stamp.hour * 3600 + stamp.min * 60 + stamp.sec);
+
 		return sprintf('"%02d:%02d:%02d"', stamp.hour, stamp.min, stamp.sec);
 	},
 
 	/* The kernel compares hours in UTC, where the local day does not begin at 0.
 	 * So "from 21:00 on" ends at the local midnight only if that is in the match. */
-	hours: function(start, stop) {
-		return this.time(start ?? { hour: 0, min: 0, sec: 0 }) + "-" +
-		       this.time(stop ?? { hour: 23, min: 59, sec: 59 });
+	hours: function(start, stop, utc) {
+		return this.time(start ?? { hour: 0, min: 0, sec: 0 }, utc) + "-" +
+		       this.time(stop ?? { hour: 23, min: 59, sec: 59 }, utc);
 	},
 
 	hex: function(n) {
@@ -3217,6 +3227,9 @@ return {
 				rule.proto = [ { invert: true, names: map(protos_neg, p => p.name) } ];
 		}
 
+		if (rule.utc_time && rule.weekdays)
+			this.warn_section(data, "matches weekdays in local time, which nft offers no UTC variant of");
+
 		switch (this.parse_bool(rule.log)) {
 		case true:
 			rule.log = `${rule.name}: `;
@@ -3553,6 +3566,9 @@ return {
 			redir.target = "dnat";
 		}
 
+		if (redir.utc_time && redir.weekdays)
+			this.warn_section(data, "matches weekdays in local time, which nft offers no UTC variant of");
+
 		switch (this.parse_bool(redir.log)) {
 		case true:
 			redir.log = `${redir.name}: `;
@@ -3793,6 +3809,7 @@ return {
 					limit: redir.limit,
 					limit_burst: redir.limit_burst,
 
+					utc_time: redir.utc_time,
 					start_date: redir.start_date,
 					stop_date: redir.stop_date,
 					start_time: redir.start_time,
@@ -4019,6 +4036,9 @@ return {
 			this.warn_section(data, "must not use inversion or non-contiguous masks in 'snat_ip', ignoring section");
 			return;
 		}
+
+		if (snat.utc_time && snat.weekdays)
+			this.warn_section(data, "matches weekdays in local time, which nft offers no UTC variant of");
 
 		switch (this.parse_bool(snat.log)) {
 		case true:
