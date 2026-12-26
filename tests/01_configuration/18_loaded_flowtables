@@ -1,0 +1,33 @@
+Testing that a ruleset first deletes every flowtable of the loaded table,
+also one from an include file. If that file is gone by now, its flowtable
+would keep the devices, and nft refuses a ruleset that wants them for "ft".
+
+-- Testcase --
+{%
+	let ruleset = render(() => include("./root/usr/share/firewall4/main.uc", {
+		getenv: (name) => (name == 'ACTION') ? 'print' : null
+	}));
+
+	print(substr(ruleset, 0, index(ruleset, "table inet fw4 {")));
+%}
+-- End --
+
+-- File fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt --
+{"nftables": [{"metainfo": {"version": "1.0.9", "release_name": "Old Doc Yak #3", "json_schema_version": 1}}, {"flowtable": {"family": "inet", "name": "own", "table": "fw4", "handle": 1, "hook": "ingress", "prio": 0, "dev": "eth1"}}, {"flowtable": {"family": "inet", "name": "ft", "table": "fw4", "handle": 2, "hook": "ingress", "prio": 0, "dev": ["eth0"]}}, {"flowtable": {"family": "inet", "name": "other", "table": "other", "handle": 1, "hook": "ingress", "prio": 0, "dev": "eth2"}}]}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{}
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+delete flowtable inet fw4 own
+delete flowtable inet fw4 ft
+
+-- End --

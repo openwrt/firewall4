@@ -83,7 +83,7 @@ function refresh(reload) {
 		// The ruleset declares the flowtable with all its devices, which
 		// adds the missing ones to the loaded flowtable and keeps the
 		// flows in it. Only the hardware offload flag needs a new one.
-		print(update.keep ? fw4.replace_flowtable_delete(ruleset, removal) : ruleset);
+		print(fw4.replace_flowtable_deletes(ruleset, update.keep ? removal : null));
 
 		return 2;
 	}

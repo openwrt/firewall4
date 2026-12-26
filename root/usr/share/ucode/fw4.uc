@@ -754,12 +754,14 @@ return {
 		return sets;
 	},
 
-	check_flowtable: function() {
-		for (let item in nft_json_command("list", "flowtables", "inet"))
-			if (item.flowtable?.table == "fw4" && item.flowtable?.name == "ft")
-				return true;
+	loaded_flowtables: function() {
+		let names = [];
 
-		return false;
+		for (let item in nft_json_command("list", "flowtables", "inet"))
+			if (item.flowtable?.table == "fw4")
+				push(names, item.flowtable.name);
+
+		return names;
 	},
 
 	// Whether a reload does anything that the rendered ruleset does not
@@ -785,15 +787,18 @@ return {
 		if (this.has_includes())
 			return null;
 
-		// this line depends on the flowtable being loaded, not on what
+		// these lines depend on the flowtables being loaded, not on what
 		// gets loaded
-		let desc = this.replace_flowtable_delete(ruleset, "");
+		let desc = this.replace_flowtable_deletes(ruleset, "");
 
 		return replace(desc, flowtable_devices_re, "\n");
 	},
 
-	replace_flowtable_delete: function(ruleset, statement) {
-		return replace(ruleset, "delete flowtable inet fw4 ft\n", () => statement);
+	// Leave the flowtables from include files loaded, and put "statement"
+	// in place of the one that deletes "ft", unless it is null.
+	replace_flowtable_deletes: function(ruleset, statement) {
+		return replace(ruleset, /delete flowtable inet fw4 ([^ \n]+)\n/g,
+			(line, name) => (name == "ft") ? statement ?? line : "");
 	},
 
 	// The devices to drop from and to add to the loaded flowtable so that

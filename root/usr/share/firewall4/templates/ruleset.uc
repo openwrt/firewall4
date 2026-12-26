@@ -7,9 +7,9 @@
 
 table inet fw4
 flush table inet fw4
-{% if (fw4.check_flowtable()): %}
-delete flowtable inet fw4 ft
-{% endif %}
+{% for (let name in fw4.loaded_flowtables()): %}
+delete flowtable inet fw4 {{ name }}
+{% endfor %}
 {% fw4.includes('ruleset-prepend') %}
 
 table inet fw4 {
