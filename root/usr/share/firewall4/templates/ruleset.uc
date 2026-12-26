@@ -214,9 +214,15 @@ table inet fw4 {
 	let r = fw4.default_option("synflood_rate");
 	let b = fw4.default_option("synflood_burst");
 %}
+	set syn_flood_rate {
+		type ifname
+		flags dynamic,timeout
+		timeout 1m
+	}
+
 	chain syn_flood {
-		limit rate {{ r.rate }}/{{ r.unit }}
-		{%- if (b): %} burst {{ b }} packets{% endif %} return comment "!fw4: Accept SYN packets below rate-limit"
+		add @syn_flood_rate { iifname limit rate {{ r.rate }}/{{ r.unit }}
+		{%- if (b): %} burst {{ b }} packets{% endif %} } return comment "!fw4: Accept SYN packets below rate-limit"
 		drop comment "!fw4: Drop excess packets"
 	}
 

@@ -150,8 +150,14 @@ table inet fw4 {
 		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
 	}
 
+	set syn_flood_rate {
+		type ifname
+		flags dynamic,timeout
+		timeout 1m
+	}
+
 	chain syn_flood {
-		limit rate 25/second burst 50 packets return comment "!fw4: Accept SYN packets below rate-limit"
+		add @syn_flood_rate { iifname limit rate 25/second burst 50 packets } return comment "!fw4: Accept SYN packets below rate-limit"
 		drop comment "!fw4: Drop excess packets"
 	}
 
