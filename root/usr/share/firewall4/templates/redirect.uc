@@ -85,7 +85,7 @@
 		(redirect.target == "snat") ? "saddr" : "daddr"
 	}} map { {{ redirect.prefix_map[0] }} : {{ redirect.prefix_map[1] }} }
 {%-  else -%}
-	{{ redirect.target }} {{ redirect.raddr ? fw4.host(redirect.raddr, redirect.rport != null) : '' }}
+	{{ redirect.target }} {{ redirect.raddr ? fw4.nat_addr(redirect.raddr, redirect.rport != null) : '' }}
 	{%- if (redirect.rport): %}:{{ fw4.port(redirect.rport) }}{% endif %}
 {%   endif %} comment {{ fw4.quote(`!fw4: ${redirect.name}`, true) }}
 {%  endif -%}

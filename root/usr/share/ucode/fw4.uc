@@ -310,6 +310,11 @@ function subnets_split_af(x) {
 	return rv;
 }
 
+/* one address, or that of a host with the length of its prefix */
+function is_host(a) {
+	return !a.range && (a.host || a.bits == ((a.family == 6) ? 128 : 32) || a.addr != apply_mask(a.addr, a.bits));
+}
+
 function subnets_group_by_masking(x) {
 	let groups = [], plain = [], nc = [], invert_plain = [], invert_masked = [];
 
@@ -1343,8 +1348,9 @@ return {
 
 				n = this.state.networks[parts[0]];
 
+				/* a rewrite to a network means the addresses of its interface */
 				if (n)
-					return [ ...(n.ipaddrs || []) ];
+					return map(n.ipaddrs ?? [], a => ({ ...a, host: true }));
 			}
 		}
 
@@ -2128,11 +2134,25 @@ return {
 		return `${a.addr}/${a.mask}`;
 	},
 
-	host: function(a, v6brackets) {
-		return a.range
-			? `${a.addr}-${a.addr2}`
-			: (a.family == 6 && v6brackets)
-				? `[${apply_mask(a.addr, a.bits)}]` : apply_mask(a.addr, a.bits);
+	/* the addresses to rewrite to: one, a range or a whole prefix */
+	nat_addr: function(a, with_port) {
+		let quote = (addr) => (a.family == 6 && with_port) ? `[${addr}]` : addr;
+
+		if (a.range)
+			return `${quote(a.addr)}-${quote(a.addr2)}`;
+
+		if (is_host(a))
+			return quote(a.addr);
+
+		/* nft takes no port behind a prefix */
+		if (with_port) {
+			let mask = iptoarr(a.mask);
+			let last = arrtoip(map(iptoarr(a.addr), (x, i) => x | (mask[i] ^ 255)));
+
+			return `${quote(a.addr)}-${quote(last)}`;
+		}
+
+		return this.cidr(a);
 	},
 
 	port: function(p) {
@@ -3531,7 +3551,7 @@ return {
 								/* another zone also reaches the server directly, by its own address */
 								refredir.redirected = (rzone.zone.name != redir.dest?.zone?.name);
 
-								for (let daddrs in subnets_group_by_masking(rip[i]))
+								for (let daddrs in subnets_group_by_masking(map(rip[i], a => is_host(a) ? to_hostaddr(a) : a)))
 									for (let saddrs in subnets_group_by_masking(iaddrs[i]))
 										add_rule(i ? 6 : 4, proto, saddrs, daddrs, [ to_hostaddr(snat_addr) ], null, rport ? rport : dport, null, null, refredir);
 							}
