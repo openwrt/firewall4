@@ -3248,13 +3248,18 @@ return {
 			/* the zones that the rule has to match itself */
 			let match_src, match_dest;
 
-			if (r.target == "notrack") {
-				r.chain = `notrack_${r.src.zone.name}`;
-				r.src.zone.dflags.notrack = true;
-			}
-			else if (r.target == "helper") {
-				r.chain = `helper_${r.src.zone.name}`;
-				r.src.zone.dflags.helper = true;
+			if (r.target in [ "notrack", "helper" ]) {
+				r.chain = `${r.target}_${r.src.zone.name}`;
+				match_dest = r.dest?.zone;
+
+				/* the chain also serves the output hook then, where nft has no route lookup */
+				if (match_dest && length(filter(r.src.zone.match_rules, m =>
+				    this.filter_loopback_devs(m.devices_pos, true) || this.filter_loopback_addrs(m.subnets_pos, true)))) {
+					this.warn_section(data, "cannot match a destination zone for the loopback device, skipping");
+					return;
+				}
+
+				r.src.zone.dflags[r.target] = true;
 			}
 			else if (r.target == "mark" || r.target == "dscp") {
 				if ((r.src?.any && r.dest?.any) || (r.src?.zone && r.dest?.zone))

@@ -1,0 +1,510 @@
+Testing the destination zone of notrack rules. They run ahead of the routing
+decision, so the rule looks up the device that a packet will leave through.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File fs/open~_sys_class_net_tun_flags.txt --
+0x1091
+-- End --
+
+-- File fs/open~_sys_class_net_wg0_flags.txt --
+0x91
+-- End --
+
+-- File fs/open~_sys_class_net_lo_flags.txt --
+0x9
+-- End --
+
+-- File fs/open~_sys_class_net_eth8_flags.txt --
+0x1003
+-- End --
+
+-- File fs/open~_sys_class_net_pppoe-wan_flags.txt --
+0x10d1
+-- End --
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan",
+				"wan6"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1"
+		},
+		{
+			"name": "mesh",
+			"device": [
+				"tun+",
+				"wg0"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "nets",
+			"subnet": [
+				"10.9.0.0/16"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT"
+		},
+		{
+			"name": "down",
+			"network": [
+				"absent"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT"
+		},
+		{
+			"name": "loopback",
+			"device": [
+				"lo",
+				"eth8"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "REJECT"
+		},
+		{
+			"name": "other",
+			"device": [
+				"!eth9"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT"
+		}
+	],
+	"rule": [
+		{
+			"name": "Mesh to mesh",
+			"src": "mesh",
+			"dest": "mesh",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "Lan to wan",
+			"family": "ipv6",
+			"src": "lan",
+			"dest": "wan",
+			"proto": "udp",
+			"dest_port": "51820",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To subnets",
+			"src": "lan",
+			"dest": "nets",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To a zone that is down",
+			"src": "lan",
+			"dest": "down",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To any zone",
+			"src": "wan",
+			"dest": "*",
+			"proto": "icmp",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "From loopback",
+			"src": "loopback",
+			"dest": "lan",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "Loopback only",
+			"src": "loopback",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To negated devices",
+			"src": "lan",
+			"dest": "other",
+			"proto": "all",
+			"target": "NOTRACK"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+[!] Section @rule[5] (From loopback) cannot match a destination zone for the loopback device, skipping
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+	define mesh_devices = { "tun*", "wg0" }
+	define mesh_subnets = {  }
+
+	define nets_devices = {  }
+	define nets_subnets = { 10.9.0.0/16 }
+
+	define down_devices = {  }
+	define down_subnets = {  }
+
+	define loopback_devices = { "lo", "eth8" }
+	define loopback_subnets = {  }
+
+	define other_devices = {  }
+	define other_subnets = {  }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "tun*" jump input_mesh comment "!fw4: Handle mesh IPv4/IPv6 input traffic"
+		iifname "wg0" jump input_mesh comment "!fw4: Handle mesh IPv4/IPv6 input traffic"
+		meta nfproto ipv4 ip saddr 10.9.0.0/16 jump input_nets comment "!fw4: Handle nets IPv4 input traffic"
+		iifname { "lo", "eth8" } jump input_loopback comment "!fw4: Handle loopback IPv4/IPv6 input traffic"
+		iifname != "eth9" jump input_other comment "!fw4: Handle other IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "tun*" jump forward_mesh comment "!fw4: Handle mesh IPv4/IPv6 forward traffic"
+		iifname "wg0" jump forward_mesh comment "!fw4: Handle mesh IPv4/IPv6 forward traffic"
+		meta nfproto ipv4 ip saddr 10.9.0.0/16 jump forward_nets comment "!fw4: Handle nets IPv4 forward traffic"
+		iifname { "lo", "eth8" } jump forward_loopback comment "!fw4: Handle loopback IPv4/IPv6 forward traffic"
+		iifname != "eth9" jump forward_other comment "!fw4: Handle other IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "tun*" jump output_mesh comment "!fw4: Handle mesh IPv4/IPv6 output traffic"
+		oifname "wg0" jump output_mesh comment "!fw4: Handle mesh IPv4/IPv6 output traffic"
+		meta nfproto ipv4 ip daddr 10.9.0.0/16 jump output_nets comment "!fw4: Handle nets IPv4 output traffic"
+		oifname { "lo", "eth8" } jump output_loopback comment "!fw4: Handle loopback IPv4/IPv6 output traffic"
+		oifname != "eth9" jump output_other comment "!fw4: Handle other IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		jump reject_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		jump reject_to_wan
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_wan {
+		iifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		oifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain input_mesh {
+		jump reject_from_mesh
+	}
+
+	chain output_mesh {
+		jump accept_to_mesh
+	}
+
+	chain forward_mesh {
+		jump accept_to_mesh
+	}
+
+	chain accept_to_mesh {
+		oifname "tun*" counter accept comment "!fw4: accept mesh IPv4/IPv6 traffic"
+		oifname "wg0" counter accept comment "!fw4: accept mesh IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_mesh {
+		iifname "tun*" counter jump handle_reject comment "!fw4: reject mesh IPv4/IPv6 traffic"
+		iifname "wg0" counter jump handle_reject comment "!fw4: reject mesh IPv4/IPv6 traffic"
+	}
+
+	chain input_nets {
+		jump reject_from_nets
+	}
+
+	chain output_nets {
+		jump accept_to_nets
+	}
+
+	chain forward_nets {
+		jump reject_to_nets
+	}
+
+	chain accept_to_nets {
+		meta nfproto ipv4 ip daddr 10.9.0.0/16 counter accept comment "!fw4: accept nets IPv4 traffic"
+	}
+
+	chain reject_from_nets {
+		meta nfproto ipv4 ip saddr 10.9.0.0/16 counter jump handle_reject comment "!fw4: reject nets IPv4 traffic"
+	}
+
+	chain reject_to_nets {
+		meta nfproto ipv4 ip daddr 10.9.0.0/16 counter jump handle_reject comment "!fw4: reject nets IPv4 traffic"
+	}
+
+	chain input_down {
+		jump reject_from_down
+	}
+
+	chain output_down {
+		jump accept_to_down
+	}
+
+	chain forward_down {
+		jump reject_to_down
+	}
+
+	chain accept_to_down {
+	}
+
+	chain reject_from_down {
+	}
+
+	chain reject_to_down {
+	}
+
+	chain input_loopback {
+		jump accept_from_loopback
+	}
+
+	chain output_loopback {
+		jump accept_to_loopback
+	}
+
+	chain forward_loopback {
+		jump reject_to_loopback
+	}
+
+	chain accept_from_loopback {
+		iifname { "lo", "eth8" } counter accept comment "!fw4: accept loopback IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_loopback {
+		oifname { "lo", "eth8" } counter accept comment "!fw4: accept loopback IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_loopback {
+		oifname { "lo", "eth8" } counter jump handle_reject comment "!fw4: reject loopback IPv4/IPv6 traffic"
+	}
+
+	chain input_other {
+		jump reject_from_other
+	}
+
+	chain output_other {
+		jump accept_to_other
+	}
+
+	chain forward_other {
+		jump reject_to_other
+	}
+
+	chain accept_to_other {
+		oifname != "eth9" counter accept comment "!fw4: accept other IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_other {
+		iifname != "eth9" counter jump handle_reject comment "!fw4: reject other IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_other {
+		oifname != "eth9" counter jump handle_reject comment "!fw4: reject other IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname "br-lan" jump notrack_lan comment "!fw4: Handle lan IPv4/IPv6 notrack traffic"
+		iifname "pppoe-wan" jump notrack_wan comment "!fw4: Handle wan IPv4/IPv6 notrack traffic"
+		iifname "tun*" jump notrack_mesh comment "!fw4: Handle mesh IPv4/IPv6 notrack traffic"
+		iifname "wg0" jump notrack_mesh comment "!fw4: Handle mesh IPv4/IPv6 notrack traffic"
+		iifname "eth8" jump notrack_loopback comment "!fw4: Handle loopback IPv4/IPv6 notrack traffic"
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+		iifname "lo" jump notrack_loopback comment "!fw4: Handle loopback IPv4/IPv6 notrack traffic"
+	}
+
+	chain notrack_lan {
+		meta nfproto ipv6 fib daddr . mark oifname "pppoe-wan" udp dport 51820 counter notrack comment "!fw4: Lan to wan"
+		meta nfproto ipv4 fib daddr type unicast ip daddr 10.9.0.0/16 counter notrack comment "!fw4: To subnets"
+		fib daddr type unicast fib daddr . mark oifname != "eth9" counter notrack comment "!fw4: To negated devices"
+	}
+
+	chain notrack_wan {
+		meta l4proto { "icmp", "ipv6-icmp" } counter notrack comment "!fw4: To any zone"
+	}
+
+	chain notrack_mesh {
+		fib daddr . mark oifname "tun*" counter notrack comment "!fw4: Mesh to mesh"
+		fib daddr . mark oifname "wg0" counter notrack comment "!fw4: Mesh to mesh"
+	}
+
+	chain notrack_loopback {
+		counter notrack comment "!fw4: Loopback only"
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --
