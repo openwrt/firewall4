@@ -3870,7 +3870,7 @@ return {
 			comment: [ "string" ],
 
 			name: [ "identifier", null, REQUIRED ],
-			family: [ "family", "4" ],
+			family: [ "family" ],
 
 			storage: [ "string", null, UNSUPPORTED ],
 			match: [ "ipsettype", null, PARSE_LIST ],
@@ -3906,6 +3906,9 @@ return {
 		let dirs = map(ipset.match, m => m[0]),
 		    types = map(ipset.match, m => m[1]),
 		    interval = false;
+
+		/* a MAC address belongs to a host with either family */
+		ipset.family ??= length(filter(types, t => t != "mac")) ? 4 : 0;
 
 		if (("ip" in types || "net" in types) && ipset.family == 0) {
 			this.warn_section(data, "must not specify family 'any' when matching type 'ip' or 'net'");
