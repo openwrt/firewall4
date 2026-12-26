@@ -127,12 +127,38 @@ Linux version 6.12.0 (builder@buildhost)
 				"10.1.0.0/16 10.0.0.0/8",
 				"10.2.0.0/16 10.1.2.0/24"
 			]
+		},
+		{
+			"name": "partial",
+			"match": [
+				"src_net",
+				"dest_port"
+			],
+			"entry": [
+				"10.0.0.1-10.0.0.9 80",
+				"10.0.0.5-10.0.0.20 80",
+				"10.0.0.10-10.0.0.20 80"
+			]
+		},
+		{
+			"name": "crossing",
+			"match": [
+				"src_net",
+				"dest_net"
+			],
+			"entry": [
+				"10.0.0.1-10.0.0.9 10.1.0.0/16",
+				"10.0.0.5 10.2.0.1",
+				"10.0.0.5-10.0.0.20 10.1.128.0-10.3.0.0"
+			]
 		}
 	]
 }
 -- End --
 
 -- Expect stderr --
+[!] Set 'partial' ignoring entry '10.0.0.5-10.0.0.20 80', it overlaps with '10.0.0.1-10.0.0.9 80'
+[!] Set 'crossing' ignoring entry '10.0.0.5-10.0.0.20 10.1.128.0-10.3.0.0', it overlaps with '10.0.0.1-10.0.0.9 10.1.0.0/16'
 -- End --
 
 -- Expect stdout --
@@ -211,6 +237,26 @@ table inet fw4 {
 		elements = {
 			10.0.0.0/8 . 10.1.0.0/16,
 			10.1.0.0/16 . 10.0.0.0/8,
+		}
+	}
+
+	set partial {
+		type ipv4_addr . inet_service
+		auto-merge
+		flags interval
+		elements = {
+			10.0.0.1-10.0.0.9 . 80,
+			10.0.0.10-10.0.0.20 . 80,
+		}
+	}
+
+	set crossing {
+		type ipv4_addr . ipv4_addr
+		auto-merge
+		flags interval
+		elements = {
+			10.0.0.1-10.0.0.9 . 10.1.0.0/16,
+			10.0.0.5/32 . 10.2.0.1/32,
 		}
 	}
 

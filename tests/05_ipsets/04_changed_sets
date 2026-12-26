@@ -1,8 +1,9 @@
 Testing that a ruleset first deletes the loaded sets whose type, flags or
 counters changed. A flush of the table keeps the sets, and nft refuses to
 declare a loaded set in another way. A set that a rule fills has the additional
-flag "dynamic" and is kept. The entries of a set with several fields cannot be
-narrowed while it is loaded, so it is replaced if the configuration has them.
+flag "dynamic" and is kept, unless it was loaded with a size before a rule
+filled it. The entries of a set with several fields cannot be narrowed while
+it is loaded, so it is replaced if the configuration has its entries.
 
 -- Testcase --
 {%
@@ -15,7 +16,19 @@ narrowed while it is loaded, so it is replaced if the configuration has them.
 -- End --
 
 -- File fs/popen~_usr_sbin_nft_--terse_--json_list_sets_inet.txt --
-{"nftables": [{"metainfo": {"version": "1.1.7", "release_name": "Commodore Bullmoose #8", "json_schema_version": 1}}, {"set": {"family": "inet", "name": "same", "table": "fw4", "type": "ether_addr", "handle": 1, "comment": "x", "flags": ["timeout"], "timeout": 60, "stmt": [{"counter": null}]}}, {"set": {"family": "inet", "name": "pairs", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 2}}, {"set": {"family": "inet", "name": "type", "table": "fw4", "type": "ipv4_addr", "handle": 3}}, {"set": {"family": "inet", "name": "flags", "table": "fw4", "type": "ipv4_addr", "handle": 4, "flags": ["interval"], "auto-merge": true}}, {"set": {"family": "inet", "name": "counters", "table": "fw4", "type": "ipv4_addr", "handle": 5}}, {"set": {"family": "inet", "name": "filled", "table": "fw4", "type": "ipv4_addr", "handle": 7, "flags": ["timeout", "dynamic"], "timeout": 60}}, {"set": {"family": "inet", "name": "nets", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 10, "flags": ["interval"]}}, {"set": {"family": "inet", "name": "own_nets", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 11, "flags": ["interval"]}}, {"set": {"family": "inet", "name": "removed", "table": "fw4", "type": "ipv4_addr", "handle": 6}}, {"set": {"family": "inet", "name": "type", "table": "other", "type": "inet_service", "handle": 1}}]}
+{"nftables": [{"metainfo": {"version": "1.1.7", "release_name": "Commodore Bullmoose #8", "json_schema_version": 1}}, {"set": {"family": "inet", "name": "same", "table": "fw4", "type": "ether_addr", "handle": 1, "comment": "x", "flags": ["timeout"], "timeout": 60, "stmt": [{"counter": null}]}}, {"set": {"family": "inet", "name": "pairs", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 2}}, {"set": {"family": "inet", "name": "type", "table": "fw4", "type": "ipv4_addr", "handle": 3}}, {"set": {"family": "inet", "name": "flags", "table": "fw4", "type": "ipv4_addr", "handle": 4, "flags": ["interval"], "auto-merge": true}}, {"set": {"family": "inet", "name": "counters", "table": "fw4", "type": "ipv4_addr", "handle": 5}}, {"set": {"family": "inet", "name": "filled", "table": "fw4", "type": "ipv4_addr", "handle": 7, "flags": ["timeout", "dynamic"], "timeout": 60}}, {"set": {"family": "inet", "name": "sized", "table": "fw4", "type": "ipv4_addr", "handle": 8, "size": 1000}}, {"set": {"family": "inet", "name": "sized_filled", "table": "fw4", "type": "ipv4_addr", "handle": 9, "size": 1000, "flags": ["dynamic"]}}, {"set": {"family": "inet", "name": "nets", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 10, "flags": ["interval"]}}, {"set": {"family": "inet", "name": "own_nets", "table": "fw4", "type": ["ipv4_addr", "inet_service"], "handle": 11, "flags": ["interval"]}}, {"set": {"family": "inet", "name": "removed", "table": "fw4", "type": "ipv4_addr", "handle": 6}}, {"set": {"family": "inet", "name": "type", "table": "other", "type": "inet_service", "handle": 1}}]}
+-- End --
+
+-- File fs/glob~_etc_nftables_d_nft.json --
+[ "/etc/nftables.d/10-ban.nft" ]
+-- End --
+
+-- File fs/open~_etc_nftables_d_10-ban_nft.txt --
+chain ban {
+	type filter hook input priority -1; policy accept;
+	tcp dport 23 set add ip saddr @sized
+	tcp dport 24 update @sized_filled { ip saddr }
+}
 -- End --
 
 -- File fs/open~_proc_version.txt --
@@ -36,7 +49,9 @@ Linux version 6.12.0 (builder@buildhost)
 		{ "name": "counters", "match": "src_ip", "counters": "1" },
 		{ "name": "filled", "match": "src_ip", "timeout": "60" },
 		{ "name": "nets", "match": [ "src_net", "dest_port" ], "entry": [ "10.1.0.0/16 80" ] },
-		{ "name": "own_nets", "match": [ "src_net", "dest_port" ] }
+		{ "name": "own_nets", "match": [ "src_net", "dest_port" ] },
+		{ "name": "sized", "match": "src_ip", "maxelem": "1000" },
+		{ "name": "sized_filled", "match": "src_ip", "maxelem": "1000" }
 	]
 }
 -- End --
@@ -47,6 +62,7 @@ flush table inet fw4
 delete set inet fw4 type
 delete set inet fw4 flags
 delete set inet fw4 counters
+delete set inet fw4 sized
 delete set inet fw4 nets
 
 -- End --

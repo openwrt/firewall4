@@ -760,7 +760,8 @@ return {
 	// The loaded sets that nft refuses to declare as the configuration has
 	// them now. A flush of the table keeps the sets, and those keep their
 	// type, their flags and whether they count. nft adds the flag "dynamic"
-	// to a set that a rule fills, which does not get in the way.
+	// to a set that a rule fills, which only gets in the way if such a set
+	// was loaded with a size and without that flag.
 	changed_sets: function() {
 		let describe = (types, flags, counters) =>
 			join(" ", [ ...to_array(types), "/", ...sort(filter(to_array(flags), f => f != "dynamic")), counters ? "counter" : "" ]);
@@ -784,7 +785,8 @@ return {
 			let clashes = config.interval && length(config.types) > 1 && (config.loadfile || length(config.entries));
 
 			if (clashes ||
-			    describe(config.types, config.flags, config.counters) != describe(set.type, set.flags, length(filter(set.stmt, s => exists(s, "counter")))))
+			    describe(config.types, config.flags, config.counters) != describe(set.type, set.flags, length(filter(set.stmt, s => exists(s, "counter")))) ||
+			    (set.size && !("dynamic" in set.flags) && this.is_filled_by_rule(set.name)))
 				push(names, set.name);
 		}
 
@@ -1991,6 +1993,51 @@ return {
 		return t ? [ (!m || m[1] == 'src') ? 'src' : 'dst', t ] : null;
 	},
 
+	/* whether a rule of an include file changes a set, which nft allows only for
+	 * sets of single addresses */
+	is_filled_by_rule: function(name) {
+		/* "add @name { ip saddr }" or the older "set add ip saddr @name" */
+		let action = "(add|update|delete)[ \t]+";
+		let pattern = regexp(`(^|[^A-Za-z0-9_])(${action}|set[ \t]+${action}[^;\n]*)@${name}([^A-Za-z0-9_]|$)`);
+		let paths = [];
+
+		for (let dir in [ "/etc/nftables.d", "/usr/share/nftables.d/*", "/usr/share/nftables.d/*/*" ])
+			push(paths, ...(fs.glob(`${dir}/*.nft`) ?? []));
+
+		let self = this;
+
+		this.cursor.foreach("firewall", "include", i => {
+			if (self.parse_includetype(i.type) == "nftables" && self.parse_bool(i.enabled) !== false)
+				push(paths, i.path);
+		});
+
+		return length(filter(paths, path => match(replace(fs.readfile(path) ?? "", /#[^\n]*/g, ""), pattern))) > 0;
+	},
+
+	/* whether an entry of a set stands for several addresses */
+	is_interval_entry: function(val, types) {
+		let values = split(val, /[ \t]+/);
+
+		for (let i, t in types) {
+			if (t == "port" || !match(values[i], /[\/-]/))
+				continue;
+
+			if (t == "mac") {
+				if (match(this.parse_mac(values[i])?.mac, /-/))
+					return true;
+
+				continue;
+			}
+
+			let a = this.parse_subnet(values[i])?.[0];
+
+			if (a && (a.range || a.bits != ((a.family == 6) ? 128 : 32)))
+				return true;
+		}
+
+		return false;
+	},
+
 	parse_ipsetentry: function(val, set) {
 		let values = split(val, /[ \t]+/);
 
@@ -1999,6 +2046,23 @@ return {
 
 		let rv = [];
 		let ip, mac, port;
+
+		if (!set.interval && this.is_interval_entry(val, set.fw4types)) {
+			this.warn("Set '%s' takes single addresses only, a rule fills it or the firewall needs a reload", set.name);
+			return null;
+		}
+
+		let format = (a, value) => {
+			/* nft has no elements for non-contiguous masks */
+			if (a.bits == -1)
+				return null;
+
+			if (a.range)
+				return this.cidr(a);
+
+			return ("net" in set.fw4types || (set.interval && index(value, "/") >= 0))
+				? `${a.addr}/${a.bits}` : a.addr;
+		};
 
 		for (let i, t in set.types) {
 			switch (t) {
@@ -2011,7 +2075,10 @@ return {
 				default: this.warn("Set entry '%s' resolves to multiple addresses, using first one", values[i]);
 				}
 
-				rv[i] = ("net" in set.fw4types) ? `${ip[0].addr}/${ip[0].bits}` : ip[0].addr;
+				rv[i] = format(ip[0], values[i]);
+
+				if (rv[i] == null)
+					return null;
 				break;
 
 			case 'ipv6_addr':
@@ -2023,7 +2090,10 @@ return {
 				case 2: this.warn("Set entry '%s' resolves to multiple addresses, using first one", values[i]);
 				}
 
-				rv[i] = ("net" in set.fw4types) ? `${ip[0].addr}/${ip[0].bits}` : ip[0].addr;
+				rv[i] = format(ip[0], values[i]);
+
+				if (rv[i] == null)
+					return null;
 
 				break;
 
@@ -4143,6 +4213,22 @@ return {
 			}
 
 			interval = true;
+		}
+
+		/* like ipset, take a prefix or range in a set of addresses for all of them */
+		if (("ip" in types || "mac" in types) && !interval) {
+			let entries = [ ...(ipset.entry ?? []) ];
+			let file = ipset.loadfile ? fs.readfile(ipset.loadfile) : null;
+
+			if (file)
+				push(entries, ...filter(split(file, "\n"), line => ord(line) != 35));
+
+			for (let entry in entries) {
+				if (this.is_interval_entry(trim(entry), types)) {
+					interval = !this.is_filled_by_rule(ipset.name);
+					break;
+				}
+			}
 		}
 
 		let s = {

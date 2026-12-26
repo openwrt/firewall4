@@ -1,0 +1,488 @@
+Testing prefixes and ranges in sets of addresses. Like in an ipset, they stand
+for all their addresses, so the set gets the interval flag. A set of single
+addresses stays without it, also if they have the full prefix length or
+come from a network.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File fs/open~_proc_version.txt --
+Linux version 6.12.0 (builder@buildhost)
+-- End --
+
+-- File fs/open~_etc_addresses_txt.txt --
+# a comment 10.0.0.0/8
+198.51.100.7
+
+203.0.113.0/24
+-- End --
+
+-- File fs/glob~_etc_nftables_d_nft.json --
+[ "/etc/nftables.d/10-ban.nft" ]
+-- End --
+
+-- File fs/open~_etc_nftables_d_10-ban_nft.txt --
+chain ban {
+	type filter hook input priority -1; policy accept;
+	tcp dport 23 add @filled { ip saddr }
+	# tcp dport 24 add @range { ip saddr }
+	tcp dport 25 set update ip saddr timeout 5m @filled_too
+}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan",
+				"wan6"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1"
+		}
+	],
+	"ipset": [
+		{
+			"name": "single",
+			"match": "src_ip",
+			"entry": [
+				"192.168.26.10",
+				"192.168.26.11/32",
+				"lan"
+			]
+		},
+		{
+			"name": "prefix",
+			"match": "src_ip",
+			"entry": [
+				"192.168.26.10",
+				"192.168.26.64/26",
+				"192.168.26.128/255.255.255.192"
+			]
+		},
+		{
+			"name": "range",
+			"match": "src_ip",
+			"entry": [
+				"192.168.26.200-192.168.26.249",
+				"192.168.26.9-192.168.26.1"
+			]
+		},
+		{
+			"name": "prefix6",
+			"family": "ipv6",
+			"match": "dest_ip",
+			"entry": [
+				"2001:db8::1",
+				"2001:db8:1::/48",
+				"2001:db8:2::1-2001:db8:2::ff",
+				"::1/::ffff:ffff:ffff:ffff"
+			]
+		},
+		{
+			"name": "pairs",
+			"match": [
+				"src_ip",
+				"src_mac",
+				"dest_port"
+			],
+			"entry": [
+				"192.168.26.0/28 00-11-22-33-44-55 80"
+			]
+		},
+		{
+			"name": "macs",
+			"match": "src_mac",
+			"entry": [
+				"00-11-22-33-44-55"
+			]
+		},
+		{
+			"name": "net",
+			"match": "src_net",
+			"entry": [
+				"10.0.0.1-10.0.0.9",
+				"10.1.0.0/16",
+				"10.2.0.1"
+			]
+		},
+		{
+			"name": "file",
+			"match": "dest_ip",
+			"loadfile": "/etc/addresses.txt"
+		},
+		{
+			"name": "filled",
+			"match": "src_ip",
+			"timeout": "60",
+			"entry": [
+				"192.0.2.1",
+				"10.0.0.0/8"
+			]
+		},
+		{
+			"name": "filled_too",
+			"match": "src_ip",
+			"timeout": "60",
+			"entry": [
+				"10.0.0.0/8"
+			]
+		},
+		{
+			"name": "mac_range",
+			"match": "src_mac",
+			"entry": [
+				"00:11:22:33:44:55-00:11:22:33:44:66",
+				"00-11-22-33-44-77"
+			]
+		},
+		{
+			"name": "mac_range_port",
+			"match": [
+				"src_mac",
+				"dest_port"
+			],
+			"entry": [
+				"00:11:22:33:44:55-00:11:22:33:44:66 80"
+			]
+		}
+	],
+	"rule": [
+		{
+			"name": "File",
+			"src": "lan",
+			"dest": "wan",
+			"ipset": "file",
+			"proto": "all",
+			"target": "ACCEPT"
+		}
+	],
+	"include": [
+		{
+			"type": "nft",
+			"path": "/tmp/off.nft",
+			"enabled": "0"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+[!] Set entry 'lan' resolves to multiple addresses, using first one
+[!] Section @ipset[2] (range) ignoring invalid ipset entry '192.168.26.9-192.168.26.1'
+[!] Section @ipset[3] (prefix6) ignoring invalid ipset entry '::1/::ffff:ffff:ffff:ffff'
+[!] Set 'filled' takes single addresses only, a rule fills it or the firewall needs a reload
+[!] Section @ipset[8] (filled) ignoring invalid ipset entry '10.0.0.0/8'
+[!] Set 'filled_too' takes single addresses only, a rule fills it or the firewall needs a reload
+[!] Section @ipset[9] (filled_too) ignoring invalid ipset entry '10.0.0.0/8'
+[!] Section @include[0] is disabled, ignoring section
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Set definitions
+	#
+
+	set single {
+		type ipv4_addr
+		elements = {
+			192.168.26.10,
+			192.168.26.11,
+			10.0.0.1,
+		}
+	}
+
+	set prefix {
+		type ipv4_addr
+		auto-merge
+		flags interval
+		elements = {
+			192.168.26.10,
+			192.168.26.64/26,
+			192.168.26.128/26,
+		}
+	}
+
+	set range {
+		type ipv4_addr
+		auto-merge
+		flags interval
+		elements = {
+			192.168.26.200-192.168.26.249,
+		}
+	}
+
+	set prefix6 {
+		type ipv6_addr
+		auto-merge
+		flags interval
+		elements = {
+			2001:db8::1,
+			2001:db8:1::/48,
+			2001:db8:2::1-2001:db8:2::ff,
+		}
+	}
+
+	set pairs {
+		type ipv4_addr . ether_addr . inet_service
+		auto-merge
+		flags interval
+		elements = {
+			192.168.26.0/28 . 00:11:22:33:44:55 . 80,
+		}
+	}
+
+	set macs {
+		type ether_addr
+		elements = {
+			00:11:22:33:44:55,
+		}
+	}
+
+	set net {
+		type ipv4_addr
+		auto-merge
+		flags interval
+		elements = {
+			10.0.0.1-10.0.0.9,
+			10.1.0.0/16,
+			10.2.0.1/32,
+		}
+	}
+
+	set file {
+		type ipv4_addr
+		auto-merge
+		flags interval
+		elements = {
+			198.51.100.7,
+			203.0.113.0/24,
+		}
+	}
+
+	set filled {
+		type ipv4_addr
+		timeout 60s
+		flags timeout
+		elements = {
+			192.0.2.1,
+		}
+	}
+
+	set filled_too {
+		type ipv4_addr
+		timeout 60s
+		flags timeout
+	}
+
+	set mac_range {
+		type ether_addr
+		auto-merge
+		flags interval
+		elements = {
+			00:11:22:33:44:55-00:11:22:33:44:66,
+			00:11:22:33:44:77,
+		}
+	}
+
+	set mac_range_port {
+		type ether_addr . inet_service
+		auto-merge
+		flags interval
+		elements = {
+			00:11:22:33:44:55-00:11:22:33:44:66 . 80,
+		}
+	}
+
+
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		meta nfproto ipv4 ip daddr @file counter jump accept_to_wan comment "!fw4: File"
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		jump reject_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		jump reject_to_wan
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_wan {
+		iifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		oifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --
