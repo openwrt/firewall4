@@ -2457,11 +2457,35 @@ return {
 
 		push(stmts, pre);
 
-		for (let inc in this.state.includes)
-			if (inc.type == 'nftables' && inc.position == position && (!chain || inc.chain == chain))
+		for (let inc in this.state.includes) {
+			if (inc.type == 'nftables' && inc.position == position && (!chain || inc.chain == chain)) {
 				push(stmts, `${pad}include "${inc.path}"\n`);
+				inc.used = true;
+			}
+		}
 
 		print(length(stmts) > 1 ? join('', stmts) : '');
+	},
+
+	warn_unused_includes: function() {
+		for (let inc in this.state.includes)
+			if (inc.type == 'nftables' && !inc.used)
+				this.warn("Not including '%s', there is no chain '%s'", inc.path, inc.chain);
+	},
+
+	/* have the chain of a zone rendered even if no other section needs it */
+	require_chain: function(name) {
+		let m = match(name, /^(srcnat|dstnat|helper|notrack|(accept|reject|drop)_(from|to))_(.+)$/);
+		let zone = m ? this.parse_zone_ref(m[4])?.zone : null;
+
+		if (!zone)
+			return;
+
+		if (m[2])
+			zone[(m[3] == "from") ? "sflags" : "dflags"][m[2]] = true;
+		else
+			/* the flag "dnat" would also accept redirected connections */
+			zone.dflags[{ srcnat: "snat", dstnat: "npt" }[m[1]] ?? m[1]] = true;
 	},
 
 	parse_setfile: function(set, cb) {
@@ -4198,6 +4222,9 @@ return {
 
 		if (!data['.name'])
 			this.warn(`Automatically including '${path}'`);
+
+		if (inc.type == "nftables" && inc.chain)
+			this.require_chain(inc.chain);
 
 		push(this.state.includes ||= [], { ...inc, path });
 	},

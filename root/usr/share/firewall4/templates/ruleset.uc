@@ -131,10 +131,10 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): for (let rule in zone.match_rules): %}
 		{%+ include("zone-jump.uc", { fw4, zone, rule, direction: "input" }) %}
 {% endfor; endfor %}
+{% fw4.includes('chain-append', 'input') %}
 {% if (fw4.input_policy() == "reject"): %}
 		jump handle_reject
 {% endif %}
-{% fw4.includes('chain-append', 'input') %}
 	}
 
 	chain forward {
@@ -187,6 +187,7 @@ table inet fw4 {
 
 	chain prerouting {
 		type filter hook prerouting priority filter; policy accept;
+{% fw4.includes('chain-prepend', 'prerouting') %}
 {% for (let zone in fw4.zones()): %}
 {%  if (zone.dflags.helper): %}
 {%   for (let rule in zone.match_rules): %}
@@ -198,9 +199,12 @@ table inet fw4 {
 {%   endfor %}
 {%  endif %}
 {% endfor %}
+{% fw4.includes('chain-append', 'prerouting') %}
 	}
 
 	chain handle_reject {
+{% fw4.includes('chain-prepend', 'handle_reject') %}
+{% fw4.includes('chain-append', 'handle_reject') %}
 		meta l4proto tcp reject with {{
 			(fw4.default_option("tcp_reject_code") != "tcp-reset")
 				? `icmpx type ${fw4.default_option("tcp_reject_code")}`
@@ -224,8 +228,10 @@ table inet fw4 {
 	}
 
 	chain syn_flood {
+{% fw4.includes('chain-prepend', 'syn_flood') %}
 		add @syn_flood_rate { iifname limit rate {{ r.rate }}/{{ r.unit }}
 		{%- if (b): %} burst {{ b }} packets{% endif %} } return comment "!fw4: Accept SYN packets below rate-limit"
+{% fw4.includes('chain-append', 'syn_flood') %}
 		drop comment "!fw4: Drop excess packets"
 	}
 
@@ -270,23 +276,28 @@ table inet fw4 {
 
 {%  if (zone.dflags.helper): %}
 	chain helper_{{ zone.name }} {
+{%   fw4.includes('chain-prepend', `helper_${zone.name}`) %}
 {%   for (let rule in fw4.rules(`helper_${zone.name}`)): %}
 		{%+ include("rule.uc", { fw4, zone, rule }) %}
 {%   endfor %}
+{%   fw4.includes('chain-append', `helper_${zone.name}`) %}
 	}
 
 {%  endif %}
 {%  for (let verdict in ["accept", "reject", "drop"]): %}
 {%   if (zone.sflags[verdict]): %}
 	chain {{ verdict }}_from_{{ zone.name }} {
+{%    fw4.includes('chain-prepend', `${verdict}_from_${zone.name}`) %}
 {%    for (let rule in zone.match_rules): %}
 		{%+ include("zone-verdict.uc", { fw4, zone, rule, egress: false, verdict }) %}
 {%    endfor %}
+{%    fw4.includes('chain-append', `${verdict}_from_${zone.name}`) %}
 	}
 
 {%   endif %}
 {%   if (zone.dflags[verdict]): %}
 	chain {{ verdict }}_to_{{ zone.name }} {
+{%    fw4.includes('chain-prepend', `${verdict}_to_${zone.name}`) %}
 {%   for (let rule in zone.match_rules): %}
 {%     if (!fw4.default_option("drop_invalid") && verdict == "accept" && !zone.masq_allow_invalid &&
            ((zone.masq && rule.family != 6) || (zone.masq6 && rule.family != 4))): %}
@@ -294,6 +305,7 @@ table inet fw4 {
 {%     endif %}
 		{%+ include("zone-verdict.uc", { fw4, zone, rule, egress: true, verdict }) %}
 {%   endfor %}
+{%    fw4.includes('chain-append', `${verdict}_to_${zone.name}`) %}
 	}
 
 {%   endif %}
@@ -379,6 +391,7 @@ table inet fw4 {
 
 	chain raw_prerouting {
 		type filter hook prerouting priority raw; policy accept;
+{% fw4.includes('chain-prepend', 'raw_prerouting') %}
 {% for (let zone in fw4.zones()): %}
 {%  if (zone.dflags["notrack"]): %}
 {%   for (let rule in zone.match_rules): %}
@@ -413,9 +426,11 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): %}
 {%   if (zone.dflags.notrack): %}
 	chain notrack_{{ zone.name }} {
+{% fw4.includes('chain-prepend', `notrack_${zone.name}`) %}
 {% for (let rule in fw4.rules(`notrack_${zone.name}`)): %}
 		{%+ include("rule.uc", { fw4, zone, rule }) %}
 {% endfor %}
+{% fw4.includes('chain-append', `notrack_${zone.name}`) %}
 	}
 
 {%   endif %}
@@ -486,3 +501,4 @@ table inet fw4 {
 {% fw4.includes('table-append') %}
 }
 {% fw4.includes('ruleset-append') %}
+{% fw4.warn_unused_includes() -%}
