@@ -1,0 +1,390 @@
+Testing that the rule against NAT leakage is only emitted for the families
+that are masqueraded. A zone with subnets of both families has one rule per
+family.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": [
+				"lan"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan"
+			],
+			"subnet": [
+				"10.11.12.0/24",
+				"2001:db8:54:321::/64"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1"
+		},
+		{
+			"name": "wan6",
+			"device": [
+				"eth6"
+			],
+			"subnet": [
+				"10.11.13.0/24",
+				"2001:db8:54:322::/64"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq6": "1"
+		},
+		{
+			"name": "both",
+			"device": [
+				"eth7"
+			],
+			"subnet": [
+				"10.11.14.0/24",
+				"2001:db8:54:323::/64"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1",
+			"masq6": "1"
+		},
+		{
+			"name": "plain",
+			"device": [
+				"eth8"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq6": "1"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+	define wan6_devices = { "eth6" }
+	define wan6_subnets = { 10.11.13.0/24, 2001:db8:54:322::/64 }
+
+	define both_devices = { "eth7" }
+	define both_subnets = { 10.11.14.0/24, 2001:db8:54:323::/64 }
+
+	define plain_devices = { "eth8" }
+	define plain_subnets = {  }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		meta nfproto ipv4 iifname "pppoe-wan" ip saddr 10.11.12.0/24 jump input_wan comment "!fw4: Handle wan IPv4 input traffic"
+		meta nfproto ipv6 iifname "pppoe-wan" ip6 saddr 2001:db8:54:321::/64 jump input_wan comment "!fw4: Handle wan IPv6 input traffic"
+		meta nfproto ipv4 iifname "eth6" ip saddr 10.11.13.0/24 jump input_wan6 comment "!fw4: Handle wan6 IPv4 input traffic"
+		meta nfproto ipv6 iifname "eth6" ip6 saddr 2001:db8:54:322::/64 jump input_wan6 comment "!fw4: Handle wan6 IPv6 input traffic"
+		meta nfproto ipv4 iifname "eth7" ip saddr 10.11.14.0/24 jump input_both comment "!fw4: Handle both IPv4 input traffic"
+		meta nfproto ipv6 iifname "eth7" ip6 saddr 2001:db8:54:323::/64 jump input_both comment "!fw4: Handle both IPv6 input traffic"
+		iifname "eth8" jump input_plain comment "!fw4: Handle plain IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		meta nfproto ipv4 iifname "pppoe-wan" ip saddr 10.11.12.0/24 jump forward_wan comment "!fw4: Handle wan IPv4 forward traffic"
+		meta nfproto ipv6 iifname "pppoe-wan" ip6 saddr 2001:db8:54:321::/64 jump forward_wan comment "!fw4: Handle wan IPv6 forward traffic"
+		meta nfproto ipv4 iifname "eth6" ip saddr 10.11.13.0/24 jump forward_wan6 comment "!fw4: Handle wan6 IPv4 forward traffic"
+		meta nfproto ipv6 iifname "eth6" ip6 saddr 2001:db8:54:322::/64 jump forward_wan6 comment "!fw4: Handle wan6 IPv6 forward traffic"
+		meta nfproto ipv4 iifname "eth7" ip saddr 10.11.14.0/24 jump forward_both comment "!fw4: Handle both IPv4 forward traffic"
+		meta nfproto ipv6 iifname "eth7" ip6 saddr 2001:db8:54:323::/64 jump forward_both comment "!fw4: Handle both IPv6 forward traffic"
+		iifname "eth8" jump forward_plain comment "!fw4: Handle plain IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		meta nfproto ipv4 oifname "pppoe-wan" ip daddr 10.11.12.0/24 jump output_wan comment "!fw4: Handle wan IPv4 output traffic"
+		meta nfproto ipv6 oifname "pppoe-wan" ip6 daddr 2001:db8:54:321::/64 jump output_wan comment "!fw4: Handle wan IPv6 output traffic"
+		meta nfproto ipv4 oifname "eth6" ip daddr 10.11.13.0/24 jump output_wan6 comment "!fw4: Handle wan6 IPv4 output traffic"
+		meta nfproto ipv6 oifname "eth6" ip6 daddr 2001:db8:54:322::/64 jump output_wan6 comment "!fw4: Handle wan6 IPv6 output traffic"
+		meta nfproto ipv4 oifname "eth7" ip daddr 10.11.14.0/24 jump output_both comment "!fw4: Handle both IPv4 output traffic"
+		meta nfproto ipv6 oifname "eth7" ip6 daddr 2001:db8:54:323::/64 jump output_both comment "!fw4: Handle both IPv6 output traffic"
+		oifname "eth8" jump output_plain comment "!fw4: Handle plain IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		jump reject_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		jump reject_to_wan
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ip daddr 10.11.12.0/24 ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		meta nfproto ipv4 oifname "pppoe-wan" ip daddr 10.11.12.0/24 counter accept comment "!fw4: accept wan IPv4 traffic"
+		meta nfproto ipv6 oifname "pppoe-wan" ip6 daddr 2001:db8:54:321::/64 counter accept comment "!fw4: accept wan IPv6 traffic"
+	}
+
+	chain reject_from_wan {
+		meta nfproto ipv4 iifname "pppoe-wan" ip saddr 10.11.12.0/24 counter jump handle_reject comment "!fw4: reject wan IPv4 traffic"
+		meta nfproto ipv6 iifname "pppoe-wan" ip6 saddr 2001:db8:54:321::/64 counter jump handle_reject comment "!fw4: reject wan IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ip daddr 10.11.12.0/24 counter jump handle_reject comment "!fw4: reject wan IPv4 traffic"
+		meta nfproto ipv6 oifname "pppoe-wan" ip6 daddr 2001:db8:54:321::/64 counter jump handle_reject comment "!fw4: reject wan IPv6 traffic"
+	}
+
+	chain input_wan6 {
+		jump reject_from_wan6
+	}
+
+	chain output_wan6 {
+		jump accept_to_wan6
+	}
+
+	chain forward_wan6 {
+		jump reject_to_wan6
+	}
+
+	chain accept_to_wan6 {
+		meta nfproto ipv4 oifname "eth6" ip daddr 10.11.13.0/24 counter accept comment "!fw4: accept wan6 IPv4 traffic"
+		meta nfproto ipv6 oifname "eth6" ip6 daddr 2001:db8:54:322::/64 ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		meta nfproto ipv6 oifname "eth6" ip6 daddr 2001:db8:54:322::/64 counter accept comment "!fw4: accept wan6 IPv6 traffic"
+	}
+
+	chain reject_from_wan6 {
+		meta nfproto ipv4 iifname "eth6" ip saddr 10.11.13.0/24 counter jump handle_reject comment "!fw4: reject wan6 IPv4 traffic"
+		meta nfproto ipv6 iifname "eth6" ip6 saddr 2001:db8:54:322::/64 counter jump handle_reject comment "!fw4: reject wan6 IPv6 traffic"
+	}
+
+	chain reject_to_wan6 {
+		meta nfproto ipv4 oifname "eth6" ip daddr 10.11.13.0/24 counter jump handle_reject comment "!fw4: reject wan6 IPv4 traffic"
+		meta nfproto ipv6 oifname "eth6" ip6 daddr 2001:db8:54:322::/64 counter jump handle_reject comment "!fw4: reject wan6 IPv6 traffic"
+	}
+
+	chain input_both {
+		jump reject_from_both
+	}
+
+	chain output_both {
+		jump accept_to_both
+	}
+
+	chain forward_both {
+		jump reject_to_both
+	}
+
+	chain accept_to_both {
+		oifname "eth7" ip daddr 10.11.14.0/24 ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		meta nfproto ipv4 oifname "eth7" ip daddr 10.11.14.0/24 counter accept comment "!fw4: accept both IPv4 traffic"
+		oifname "eth7" ip6 daddr 2001:db8:54:323::/64 ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		meta nfproto ipv6 oifname "eth7" ip6 daddr 2001:db8:54:323::/64 counter accept comment "!fw4: accept both IPv6 traffic"
+	}
+
+	chain reject_from_both {
+		meta nfproto ipv4 iifname "eth7" ip saddr 10.11.14.0/24 counter jump handle_reject comment "!fw4: reject both IPv4 traffic"
+		meta nfproto ipv6 iifname "eth7" ip6 saddr 2001:db8:54:323::/64 counter jump handle_reject comment "!fw4: reject both IPv6 traffic"
+	}
+
+	chain reject_to_both {
+		meta nfproto ipv4 oifname "eth7" ip daddr 10.11.14.0/24 counter jump handle_reject comment "!fw4: reject both IPv4 traffic"
+		meta nfproto ipv6 oifname "eth7" ip6 daddr 2001:db8:54:323::/64 counter jump handle_reject comment "!fw4: reject both IPv6 traffic"
+	}
+
+	chain input_plain {
+		jump reject_from_plain
+	}
+
+	chain output_plain {
+		jump accept_to_plain
+	}
+
+	chain forward_plain {
+		jump reject_to_plain
+	}
+
+	chain accept_to_plain {
+		meta nfproto ipv6 oifname "eth8" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "eth8" counter accept comment "!fw4: accept plain IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_plain {
+		iifname "eth8" counter jump handle_reject comment "!fw4: reject plain IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_plain {
+		oifname "eth8" counter jump handle_reject comment "!fw4: reject plain IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		meta nfproto ipv4 oifname "pppoe-wan" ip daddr 10.11.12.0/24 jump srcnat_wan comment "!fw4: Handle wan IPv4 srcnat traffic"
+		meta nfproto ipv6 oifname "pppoe-wan" ip6 daddr 2001:db8:54:321::/64 jump srcnat_wan comment "!fw4: Handle wan IPv6 srcnat traffic"
+		meta nfproto ipv4 oifname "eth6" ip daddr 10.11.13.0/24 jump srcnat_wan6 comment "!fw4: Handle wan6 IPv4 srcnat traffic"
+		meta nfproto ipv6 oifname "eth6" ip6 daddr 2001:db8:54:322::/64 jump srcnat_wan6 comment "!fw4: Handle wan6 IPv6 srcnat traffic"
+		meta nfproto ipv4 oifname "eth7" ip daddr 10.11.14.0/24 jump srcnat_both comment "!fw4: Handle both IPv4 srcnat traffic"
+		meta nfproto ipv6 oifname "eth7" ip6 daddr 2001:db8:54:323::/64 jump srcnat_both comment "!fw4: Handle both IPv6 srcnat traffic"
+		oifname "eth8" jump srcnat_plain comment "!fw4: Handle plain IPv4/IPv6 srcnat traffic"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+	chain srcnat_wan6 {
+		meta nfproto ipv6 masquerade comment "!fw4: Masquerade IPv6 wan6 traffic"
+	}
+
+	chain srcnat_both {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 both traffic"
+		meta nfproto ipv6 masquerade comment "!fw4: Masquerade IPv6 both traffic"
+	}
+
+	chain srcnat_plain {
+		meta nfproto ipv6 masquerade comment "!fw4: Masquerade IPv6 plain traffic"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --
