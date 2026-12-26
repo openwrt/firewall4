@@ -2377,6 +2377,13 @@ return {
 		return sprintf('"%02d:%02d:%02d"', stamp.hour, stamp.min, stamp.sec);
 	},
 
+	/* The kernel compares hours in UTC, where the local day does not begin at 0.
+	 * So "from 21:00 on" ends at the local midnight only if that is in the match. */
+	hours: function(start, stop) {
+		return this.time(start ?? { hour: 0, min: 0, sec: 0 }) + "-" +
+		       this.time(stop ?? { hour: 23, min: 59, sec: 59 });
+	},
+
 	hex: function(n) {
 		return sprintf('0x%x', n);
 	},

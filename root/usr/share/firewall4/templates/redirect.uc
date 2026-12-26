@@ -44,13 +44,8 @@
    elif (redirect.stop_date): -%}
 	meta time <= {{ fw4.datestamp(redirect.stop_date) }} {%+
    endif -%}
-{%+ if (redirect.start_time && redirect.stop_time): -%}
-	meta hour {{ fw4.time(redirect.start_time) }}-{{ fw4.time(redirect.stop_time) }} {%+
-   elif (redirect.start_time): -%}
-	meta hour >= {{ fw4.time(redirect.start_time) }} {%+
-   elif (redirect.stop_time): -%}
-	meta hour <= {{ fw4.time(redirect.stop_time) }} {%+
-   endif -%}
+{%+ if (redirect.start_time || redirect.stop_time): -%}
+	meta hour {{ fw4.hours(redirect.start_time, redirect.stop_time) }} {%+ endif -%}
 {%+ if (redirect.weekdays): -%}
 	meta day{% if (redirect.weekdays.invert): %} !={% endif %} {{ fw4.set(redirect.weekdays.days) }} {%+ endif -%}
 {%+ if (redirect.mark && redirect.mark.mask < 0xFFFFFFFF): -%}

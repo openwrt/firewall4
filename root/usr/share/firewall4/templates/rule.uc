@@ -54,13 +54,8 @@
    elif (rule.stop_date): -%}
 	meta time <= {{ fw4.datestamp(rule.stop_date) }} {%+
    endif -%}
-{%+ if (rule.start_time && rule.stop_time): -%}
-	meta hour {{ fw4.time(rule.start_time) }}-{{ fw4.time(rule.stop_time) }} {%+
-   elif (rule.start_time): -%}
-	meta hour >= {{ fw4.time(rule.start_time) }} {%+
-   elif (rule.stop_time): -%}
-	meta hour <= {{ fw4.time(rule.stop_time) }} {%+
-   endif -%}
+{%+ if (rule.start_time || rule.stop_time): -%}
+	meta hour {{ fw4.hours(rule.start_time, rule.stop_time) }} {%+ endif -%}
 {%+ if (rule.weekdays): -%}
 	meta day{% if (rule.weekdays.invert): %} !={% endif %} {{ fw4.set(rule.weekdays.days) }} {%+ endif -%}
 {%+ if (rule.mark && rule.mark.mask < 0xFFFFFFFF): -%}
