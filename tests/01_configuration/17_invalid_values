@@ -53,7 +53,7 @@ range of month days in a rule and "*" as the reflection zone of a redirect.
 			"proto": "tcp",
 			"dest_port": 22,
 			"monthdays": "1 2",
-			"target": "ACCEPT"
+			"target": "DROP"
 		}
 	],
 	"redirect": [

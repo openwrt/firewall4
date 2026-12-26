@@ -13,6 +13,7 @@ const UNSUPPORTED  = 0x08;
 const REQUIRED     = 0x10;
 const DEPRECATED   = 0x20;
 const LITERAL_LIST = 0x40; /* with PARSE_LIST: a scalar value is one element, do not split it at whitespace */
+const NARROWING    = 0x80; /* with UNSUPPORTED: the section matches more traffic without it */
 
 const ipv4_icmptypes = {
 	"any": [ 0xFF, 0, 0xFF ],
@@ -1291,8 +1292,12 @@ return {
 			if (res != null) {
 				if (flags & DEPRECATED)
 					this.warn_section(s, `option '${key}' is deprecated by fw4`);
-				else if (flags & UNSUPPORTED)
+				else if (flags & UNSUPPORTED) {
 					this.warn_section(s, `option '${key}' is not supported by fw4`);
+
+					if ((flags & NARROWING) && res !== "")
+						rv.lacks_match = true;
+				}
 				else
 					rv[key] = res;
 			}
@@ -3141,7 +3146,7 @@ return {
 			dest_port: [ "port", null, PARSE_LIST ],
 
 			icmp_type: [ "icmptype", null, PARSE_LIST ],
-			extra: [ "string", null, UNSUPPORTED ],
+			extra: [ "string", null, UNSUPPORTED | NARROWING ],
 
 			limit: [ "limit" ],
 			limit_burst: [ "int" ],
@@ -3152,7 +3157,7 @@ return {
 			start_time: [ "time" ],
 			stop_time: [ "time" ],
 			weekdays: [ "weekdays" ],
-			monthdays: [ "monthdays", null, UNSUPPORTED ],
+			monthdays: [ "monthdays", null, UNSUPPORTED | NARROWING ],
 
 			mark: [ "mark" ],
 			set_mark: [ "mark", null, NO_INVERT ],
@@ -3174,6 +3179,10 @@ return {
 		}
 		else if (!rule.enabled) {
 			this.warn_section(data, "is disabled, ignoring section");
+			return;
+		}
+		else if (rule.lacks_match && !(rule.target in [ "drop", "reject" ])) {
+			this.warn_section(data, "would match more traffic than configured, skipping");
 			return;
 		}
 
@@ -3520,7 +3529,7 @@ return {
 			dest_ip: [ "network" ],
 			dest_port: [ "port" ],
 
-			extra: [ "string", null, UNSUPPORTED ],
+			extra: [ "string", null, UNSUPPORTED | NARROWING ],
 
 			limit: [ "limit" ],
 			limit_burst: [ "int" ],
@@ -3531,7 +3540,7 @@ return {
 			start_time: [ "time" ],
 			stop_time: [ "time" ],
 			weekdays: [ "weekdays" ],
-			monthdays: [ "monthdays", null, UNSUPPORTED ],
+			monthdays: [ "monthdays", null, UNSUPPORTED | NARROWING ],
 
 			mark: [ "mark" ],
 
@@ -3553,6 +3562,10 @@ return {
 		}
 		else if (!redir.enabled) {
 			this.warn_section(data, "is disabled, ignoring section");
+			return;
+		}
+		else if (redir.lacks_match) {
+			this.warn_section(data, "would match more traffic than configured, skipping");
 			return;
 		}
 
@@ -3946,7 +3959,7 @@ return {
 			src: [ "zone_ref" ],
 			device: [ "string" ],
 
-			ipset: [ "setmatch", null, UNSUPPORTED ],
+			ipset: [ "setmatch", null, UNSUPPORTED | NARROWING ],
 
 			proto: [ "protocol", "all", PARSE_LIST | FLATTEN_LIST | NO_INVERT ],
 
@@ -3959,7 +3972,7 @@ return {
 			dest_ip: [ "network" ],
 			dest_port: [ "port" ],
 
-			extra: [ "string", null, UNSUPPORTED ],
+			extra: [ "string", null, UNSUPPORTED | NARROWING ],
 
 			limit: [ "limit" ],
 			limit_burst: [ "int" ],
@@ -3972,7 +3985,7 @@ return {
 			start_time: [ "time" ],
 			stop_time: [ "time" ],
 			weekdays: [ "weekdays" ],
-			monthdays: [ "monthdays", null, UNSUPPORTED ],
+			monthdays: [ "monthdays", null, UNSUPPORTED | NARROWING ],
 
 			mark: [ "mark" ],
 
@@ -3988,6 +4001,10 @@ return {
 		}
 		else if (!snat.enabled) {
 			this.warn_section(data, "is disabled, ignoring section");
+			return;
+		}
+		else if (snat.lacks_match) {
+			this.warn_section(data, "would match more traffic than configured, skipping");
 			return;
 		}
 
