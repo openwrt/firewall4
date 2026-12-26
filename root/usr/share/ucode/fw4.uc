@@ -1288,6 +1288,10 @@ return {
 
 				m = to_mask(b, length(a) == 16);
 				b = max(-1, b);
+
+				/* the prefix is longer than the address */
+				if (!m)
+					return null;
 			}
 
 			return [{
@@ -1306,6 +1310,15 @@ return {
 				b = iptoarr(parts[1]);
 
 				if (a && b && length(a) == length(b)) {
+					/* nft refuses the whole ruleset for a range that ends before it starts */
+					for (let i, x in a) {
+						if (x < b[i])
+							break;
+
+						if (x > b[i])
+							return null;
+					}
+
 					return [{
 						family: (length(a) == 16) ? 6 : 4,
 						addr: arrtoip(a),
@@ -1606,11 +1619,18 @@ return {
 			return null;
 
 		if (mrange && mrange[7] === '-') {
-			mac.mac = sprintf('%02x:%02x:%02x:%02x:%02x:%02x-%02x:%02x:%02x:%02x:%02x:%02x',
-		                  hex(mrange[1]), hex(mrange[2]), hex(mrange[3]),
-		                  hex(mrange[4]), hex(mrange[5]), hex(mrange[6]),
-		                  hex(mrange[8]), hex(mrange[9]), hex(mrange[10]),
-		                  hex(mrange[11]), hex(mrange[12]), hex(mrange[13]));
+			let first = sprintf('%02x:%02x:%02x:%02x:%02x:%02x',
+			                    hex(mrange[1]), hex(mrange[2]), hex(mrange[3]),
+			                    hex(mrange[4]), hex(mrange[5]), hex(mrange[6]));
+			let last = sprintf('%02x:%02x:%02x:%02x:%02x:%02x',
+			                   hex(mrange[8]), hex(mrange[9]), hex(mrange[10]),
+			                   hex(mrange[11]), hex(mrange[12]), hex(mrange[13]));
+
+			/* nft refuses the whole ruleset for a range that ends before it starts */
+			if (first > last)
+				return null;
+
+			mac.mac = `${first}-${last}`;
 		} else if (m) {
 			mac.mac = sprintf('%02x:%02x:%02x:%02x:%02x:%02x',
 		                  hex(m[1]), hex(m[2]), hex(m[3]),
