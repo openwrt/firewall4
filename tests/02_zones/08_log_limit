@@ -416,8 +416,8 @@ table inet fw4 {
 	}
 
 	chain dstnat_lan {
-		ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 10.11.12.194 dnat 10.0.0.2:22 comment "!fw4: @redirect[0] (reflection)"
-		ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 10.11.12.194 dnat 10.0.0.2:23 comment "!fw4: @redirect[1] (reflection)"
+		meta l4proto tcp ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 10.11.12.194 dnat 10.0.0.2:22 comment "!fw4: @redirect[0] (reflection)"
+		meta l4proto tcp ip saddr { 10.0.0.0/24, 192.168.26.0/24 } ip daddr 10.11.12.194 dnat 10.0.0.2:23 comment "!fw4: @redirect[1] (reflection)"
 	}
 
 	chain srcnat_lan {
@@ -426,10 +426,10 @@ table inet fw4 {
 	}
 
 	chain dstnat_wan {
-		meta nfproto ipv4 limit name "wan.log_limit" log prefix "@redirect[0]: "
-		meta nfproto ipv4 counter dnat 10.0.0.2:22 comment "!fw4: @redirect[0]"
-		meta nfproto ipv4 limit rate 4/minute log prefix "@redirect[1]: "
-		meta nfproto ipv4 counter dnat 10.0.0.2:23 comment "!fw4: @redirect[1]"
+		meta nfproto ipv4 meta l4proto tcp limit name "wan.log_limit" log prefix "@redirect[0]: "
+		meta nfproto ipv4 meta l4proto tcp counter dnat 10.0.0.2:22 comment "!fw4: @redirect[0]"
+		meta nfproto ipv4 meta l4proto tcp limit rate 4/minute log prefix "@redirect[1]: "
+		meta nfproto ipv4 meta l4proto tcp counter dnat 10.0.0.2:23 comment "!fw4: @redirect[1]"
 	}
 
 	chain srcnat_wan {

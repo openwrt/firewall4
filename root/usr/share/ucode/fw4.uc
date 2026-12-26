@@ -3262,7 +3262,7 @@ return {
 				family: family,
 				proto: proto,
 				has_addrs: !!(saddrs[0] || saddrs[1] || saddrs[2] || daddrs[0] || daddrs[1] || daddrs[2]),
-				has_ports: !!(sport || dport || rport),
+				has_ports: !!(sport || dport),
 				saddrs_pos: map(saddrs[0], this.cidr),
 				saddrs_neg: map(saddrs[1], this.cidr),
 				saddrs_masked: saddrs[2],
