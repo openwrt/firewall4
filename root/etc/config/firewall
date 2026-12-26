@@ -48,6 +48,7 @@ config rule
 	option name		Allow-IGMP
 	option src		wan
 	option proto		igmp
+	option dest_ip		224.0.0.0/4
 	option family		ipv4
 	option target		ACCEPT
 
