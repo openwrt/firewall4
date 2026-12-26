@@ -1,0 +1,280 @@
+Testing that a zone whose only device is an invalid pattern matches no device.
+It must not get a rule without a device match, which would let in everything.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "plain",
+			"device": [
+				"tun+x"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "inverted",
+			"device": [
+				"!tun+x"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "mixed",
+			"device": [
+				"tun+x",
+				"eth0"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "every",
+			"device": "*",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "DROP"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+[!] Section @zone[0] (plain) ignoring invalid wildcard pattern 'tun+x'
+[!] Section @zone[1] (inverted) ignoring invalid wildcard pattern 'tun+x'
+[!] Section @zone[2] (mixed) ignoring invalid wildcard pattern 'tun+x'
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define plain_devices = { "/never/" }
+	define plain_subnets = {  }
+
+	define inverted_devices = { "/never/" }
+	define inverted_subnets = {  }
+
+	define mixed_devices = { "/never/", "eth0" }
+	define mixed_subnets = {  }
+
+	define every_devices = {  }
+	define every_subnets = {  }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "/never/" jump input_plain comment "!fw4: Handle plain IPv4/IPv6 input traffic"
+		iifname "/never/" jump input_inverted comment "!fw4: Handle inverted IPv4/IPv6 input traffic"
+		iifname { "/never/", "eth0" } jump input_mixed comment "!fw4: Handle mixed IPv4/IPv6 input traffic"
+		jump input_every comment "!fw4: Handle every IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "/never/" jump forward_plain comment "!fw4: Handle plain IPv4/IPv6 forward traffic"
+		iifname "/never/" jump forward_inverted comment "!fw4: Handle inverted IPv4/IPv6 forward traffic"
+		iifname { "/never/", "eth0" } jump forward_mixed comment "!fw4: Handle mixed IPv4/IPv6 forward traffic"
+		jump forward_every comment "!fw4: Handle every IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "/never/" jump output_plain comment "!fw4: Handle plain IPv4/IPv6 output traffic"
+		oifname "/never/" jump output_inverted comment "!fw4: Handle inverted IPv4/IPv6 output traffic"
+		oifname { "/never/", "eth0" } jump output_mixed comment "!fw4: Handle mixed IPv4/IPv6 output traffic"
+		jump output_every comment "!fw4: Handle every IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_plain {
+		jump accept_from_plain
+	}
+
+	chain output_plain {
+		jump accept_to_plain
+	}
+
+	chain forward_plain {
+		jump accept_to_plain
+	}
+
+	chain accept_from_plain {
+		iifname "/never/" counter accept comment "!fw4: accept plain IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_plain {
+		oifname "/never/" counter accept comment "!fw4: accept plain IPv4/IPv6 traffic"
+	}
+
+	chain input_inverted {
+		jump accept_from_inverted
+	}
+
+	chain output_inverted {
+		jump accept_to_inverted
+	}
+
+	chain forward_inverted {
+		jump accept_to_inverted
+	}
+
+	chain accept_from_inverted {
+		iifname "/never/" counter accept comment "!fw4: accept inverted IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_inverted {
+		oifname "/never/" counter accept comment "!fw4: accept inverted IPv4/IPv6 traffic"
+	}
+
+	chain input_mixed {
+		jump accept_from_mixed
+	}
+
+	chain output_mixed {
+		jump accept_to_mixed
+	}
+
+	chain forward_mixed {
+		jump accept_to_mixed
+	}
+
+	chain accept_from_mixed {
+		iifname { "/never/", "eth0" } counter accept comment "!fw4: accept mixed IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_mixed {
+		oifname { "/never/", "eth0" } counter accept comment "!fw4: accept mixed IPv4/IPv6 traffic"
+	}
+
+	chain input_every {
+		jump accept_from_every
+	}
+
+	chain output_every {
+		jump accept_to_every
+	}
+
+	chain forward_every {
+		jump drop_to_every
+	}
+
+	chain accept_from_every {
+		counter accept comment "!fw4: accept every IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_every {
+		counter accept comment "!fw4: accept every IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_every {
+		counter drop comment "!fw4: drop every IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --

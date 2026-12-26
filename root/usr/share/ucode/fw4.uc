@@ -2583,10 +2583,15 @@ return {
 		let devices = [], plain_devices = [], plain_invert_devices = [], wildcard_invert_devices = [];
 
 		for (let device in match_devices) {
-			let m = match(device.device, /^([^+]*)(\+)?$/);
+			let m = match(device.any ? "+" : device.device, /^([^+]*)(\+)?$/);
 
+			// match no device instead, a zone without any device match
+			// would cover all of them
 			if (!m) {
-				this.warn_section(data, `skipping invalid wildcard pattern '${device.device}'`);
+				this.warn_section(data, `ignoring invalid wildcard pattern '${device.device}'`);
+				device.device = '/never/';
+				device.invert = false;
+				push(plain_devices, device.device);
 				continue;
 			}
 
