@@ -1,0 +1,257 @@
+Testing zones that match all devices next to named ones. nft has no match for
+a lone wildcard, so there is none, except for the devices that are left out.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "any",
+			"device": [
+				"*",
+				"eth1"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "DROP"
+		},
+		{
+			"name": "plus",
+			"device": [
+				"tun+",
+				"+",
+				"eth2"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "DROP"
+		},
+		{
+			"name": "but",
+			"device": [
+				"eth1",
+				"+",
+				"!eth3",
+				"!tap+"
+			],
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "DROP"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define any_devices = { "eth1" }
+	define any_subnets = {  }
+
+	define plus_devices = { "tun*", "+", "eth2" }
+	define plus_subnets = {  }
+
+	define but_devices = { "eth1", "+" }
+	define but_subnets = {  }
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		jump input_any comment "!fw4: Handle any IPv4/IPv6 input traffic"
+		jump input_plus comment "!fw4: Handle plus IPv4/IPv6 input traffic"
+		iifname != "eth3" iifname != "tap*" jump input_but comment "!fw4: Handle but IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		jump forward_any comment "!fw4: Handle any IPv4/IPv6 forward traffic"
+		jump forward_plus comment "!fw4: Handle plus IPv4/IPv6 forward traffic"
+		iifname != "eth3" iifname != "tap*" jump forward_but comment "!fw4: Handle but IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		jump output_any comment "!fw4: Handle any IPv4/IPv6 output traffic"
+		jump output_plus comment "!fw4: Handle plus IPv4/IPv6 output traffic"
+		oifname != "eth3" oifname != "tap*" jump output_but comment "!fw4: Handle but IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_any {
+		jump accept_from_any
+	}
+
+	chain output_any {
+		jump accept_to_any
+	}
+
+	chain forward_any {
+		jump drop_to_any
+	}
+
+	chain accept_from_any {
+		counter accept comment "!fw4: accept any IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_any {
+		counter accept comment "!fw4: accept any IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_any {
+		counter drop comment "!fw4: drop any IPv4/IPv6 traffic"
+	}
+
+	chain input_plus {
+		jump accept_from_plus
+	}
+
+	chain output_plus {
+		jump accept_to_plus
+	}
+
+	chain forward_plus {
+		jump drop_to_plus
+	}
+
+	chain accept_from_plus {
+		counter accept comment "!fw4: accept plus IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_plus {
+		counter accept comment "!fw4: accept plus IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_plus {
+		counter drop comment "!fw4: drop plus IPv4/IPv6 traffic"
+	}
+
+	chain input_but {
+		jump accept_from_but
+	}
+
+	chain output_but {
+		jump accept_to_but
+	}
+
+	chain forward_but {
+		jump drop_to_but
+	}
+
+	chain accept_from_but {
+		iifname != "eth3" iifname != "tap*" counter accept comment "!fw4: accept but IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_but {
+		oifname != "eth3" oifname != "tap*" counter accept comment "!fw4: accept but IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_but {
+		oifname != "eth3" oifname != "tap*" counter drop comment "!fw4: drop but IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --

@@ -2950,6 +2950,7 @@ return {
 
 		// group non-inverted device matches into wildcard and non-wildcard ones
 		let devices = [], plain_devices = [], plain_invert_devices = [], wildcard_invert_devices = [];
+		let any_device = length(filter(match_devices, d => !d.invert && (d.any || d.device == "+"))) > 0;
 
 		for (let device in match_devices) {
 			let m = match(device.any ? "+" : device.device, /^([^+]*)(\+)?$/);
@@ -2960,14 +2961,16 @@ return {
 				this.warn_section(data, `ignoring invalid wildcard pattern '${device.device}'`);
 				device.device = '/never/';
 				device.invert = false;
-				push(plain_devices, device.device);
+
+				if (!any_device)
+					push(plain_devices, device.device);
+
 				continue;
 			}
 
-			// filter `+` (match any device) since nftables does not support
-			// wildcard only matches
-			if (!device.invert && m[0] == '+')
-				continue;
+			// nftables does not support wildcard only matches, so leave the
+			// match out for `+` (match any device), and other names with it
+			let covered = any_device && !device.invert;
 
 			// replace inverted `+` (match no device) with invalid pattern
 			if (device.invert && m[0] == '+') {
@@ -2976,10 +2979,13 @@ return {
 			}
 
 			// replace "name+" matches with "name*"
-			else if (m[2] == '+')
+			else if (m[1] && m[2] == '+')
 				device.device = m[1] + '*';
 
 			device.wildcard = !!m[2];
+
+			if (covered)
+				continue;
 
 			if (!device.invert && device.wildcard) {
 				if (!length(filter(devices, group => group[0][0] == device.device)))
