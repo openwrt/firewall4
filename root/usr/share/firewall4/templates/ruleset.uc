@@ -246,7 +246,7 @@ table inet fw4 {
 		ct status dnat accept comment "!fw4: Accept port redirections"
 {%  endif %}
 {%  fw4.includes('chain-append', `input_${zone.name}`) %}
-		jump {{ zone.input }}_from_{{ zone.name }}
+		jump {{ fw4.verdict_chain(`${zone.input}_from_${zone.name}`) }}
 	}
 
 	chain output_{{ zone.name }} {
@@ -255,7 +255,7 @@ table inet fw4 {
 		{%+ include("rule.uc", { fw4, zone, rule }) %}
 {%  endfor %}
 {%  fw4.includes('chain-append', `output_${zone.name}`) %}
-		jump {{ zone.output }}_to_{{ zone.name }}
+		jump {{ fw4.verdict_chain(`${zone.output}_to_${zone.name}`) }}
 	}
 
 	chain forward_{{ zone.name }} {
@@ -267,7 +267,7 @@ table inet fw4 {
 		ct status dnat accept comment "!fw4: Accept port forwards"
 {%  endif %}
 {%  fw4.includes('chain-append', `forward_${zone.name}`) %}
-		jump {{ zone.forward }}_to_{{ zone.name }}
+		jump {{ fw4.verdict_chain(`${zone.forward}_to_${zone.name}`) }}
 {%  if (fw4.forward_policy() != "accept" && (zone.log & 1)): %}
 		{%+ if (zone.log_limit): %}limit name "{{ fw4.zone_symbol(zone) }}.log_limit" {%+ endif -%}
 		log prefix "{{ fw4.forward_policy() }} {{ zone.name }} forward: "
@@ -284,32 +284,33 @@ table inet fw4 {
 	}
 
 {%  endif %}
-{%  for (let verdict in ["accept", "reject", "drop"]): %}
-{%   if (zone.sflags[verdict]): %}
-	chain {{ verdict }}_from_{{ zone.name }} {
-{%    fw4.includes('chain-prepend', `${verdict}_from_${zone.name}`) %}
-{%    for (let rule in zone.match_rules): %}
-		{%+ include("zone-verdict.uc", { fw4, zone, rule, egress: false, verdict }) %}
-{%    endfor %}
-{%    fw4.includes('chain-append', `${verdict}_from_${zone.name}`) %}
+{%  for (let verdict in ["accept", "reject", "drop"]): for (let egress in [false, true]): %}
+{%   if (zone[egress ? "dflags" : "sflags"][verdict]): %}
+{%    let name = `${verdict}_${egress ? "to" : "from"}_${zone.name}`; %}
+{%    let log_name = fw4.verdict_chain(name); %}
+{%    if (log_name != name): %}
+	chain {{ log_name }} {
+{%     for (let rule in zone.match_rules): %}
+		{%+ include("zone-log.uc", { fw4, zone, rule, egress, verdict }) %}
+{%     endfor %}
+		jump {{ name }}
 	}
 
-{%   endif %}
-{%   if (zone.dflags[verdict]): %}
-	chain {{ verdict }}_to_{{ zone.name }} {
-{%    fw4.includes('chain-prepend', `${verdict}_to_${zone.name}`) %}
-{%   for (let rule in zone.match_rules): %}
-{%     if (!fw4.default_option("drop_invalid") && verdict == "accept" && !zone.masq_allow_invalid &&
+{%    endif %}
+	chain {{ name }} {
+{%    fw4.includes('chain-prepend', name) %}
+{%    for (let rule in zone.match_rules): %}
+{%     if (egress && !fw4.default_option("drop_invalid") && verdict == "accept" && !zone.masq_allow_invalid &&
            ((zone.masq && rule.family != 6) || (zone.masq6 && rule.family != 4))): %}
 		{%+ include("zone-drop-invalid.uc", { fw4, zone, rule }) %}
 {%     endif %}
-		{%+ include("zone-verdict.uc", { fw4, zone, rule, egress: true, verdict }) %}
-{%   endfor %}
-{%    fw4.includes('chain-append', `${verdict}_to_${zone.name}`) %}
+		{%+ include("zone-verdict.uc", { fw4, zone: (log_name != name) ? { ...zone, log: 0 } : zone, rule, egress, verdict }) %}
+{%    endfor %}
+{%    fw4.includes('chain-append', name) %}
 	}
 
 {%   endif %}
-{%  endfor %}
+{%  endfor; endfor %}
 {% endfor %}
 
 	#

@@ -1,0 +1,346 @@
+Testing rules that turn off the log of their zone. The zone logs in a chain of its
+own then, ahead of the verdict chain, which all packets still pass.
+
+-- Testcase --
+{%
+	include("./root/usr/share/firewall4/main.uc", {
+		getenv: function(varname) {
+			switch (varname) {
+			case 'ACTION':
+				return 'print';
+			}
+		}
+	})
+%}
+-- End --
+
+-- File uci/helpers.json --
+{}
+-- End --
+
+-- File uci/firewall.json --
+{
+	"zone": [
+		{
+			"name": "lan",
+			"network": "lan",
+			"input": "ACCEPT",
+			"output": "ACCEPT",
+			"forward": "ACCEPT"
+		},
+		{
+			"name": "wan",
+			"network": [
+				"wan",
+				"wan6"
+			],
+			"input": "DROP",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"masq": "1",
+			"log": "1",
+			"log_limit": "10/minute"
+		},
+		{
+			"name": "guest",
+			"network": [
+				"guest"
+			],
+			"input": "REJECT",
+			"output": "ACCEPT",
+			"forward": "REJECT",
+			"log": "1"
+		}
+	],
+	"rule": [
+		{
+			"name": "Quiet drop",
+			"src": "wan",
+			"proto": "udp",
+			"dest_port": "1900",
+			"target": "DROP",
+			"log": "0"
+		},
+		{
+			"name": "Drop",
+			"src": "wan",
+			"proto": "udp",
+			"dest_port": "1901",
+			"target": "DROP"
+		},
+		{
+			"name": "Logged drop",
+			"src": "wan",
+			"proto": "udp",
+			"dest_port": "1902",
+			"target": "DROP",
+			"log": "1"
+		},
+		{
+			"name": "Quiet reject to guest",
+			"src": "lan",
+			"dest": "guest",
+			"proto": "tcp",
+			"dest_port": "23",
+			"target": "REJECT",
+			"log": "0"
+		},
+		{
+			"name": "Reject to guest",
+			"src": "lan",
+			"dest": "guest",
+			"proto": "tcp",
+			"dest_port": "24",
+			"target": "REJECT"
+		},
+		{
+			"name": "Quiet accept",
+			"src": "wan",
+			"proto": "udp",
+			"dest_port": "1903",
+			"target": "ACCEPT",
+			"log": "0"
+		},
+		{
+			"name": "Quiet drop from lan",
+			"src": "lan",
+			"proto": "udp",
+			"dest_port": "1904",
+			"target": "DROP",
+			"log": "0"
+		}
+	]
+}
+-- End --
+
+-- Expect stderr --
+-- End --
+
+-- Expect stdout --
+table inet fw4
+flush table inet fw4
+
+table inet fw4 {
+	#
+	# Defines
+	#
+
+	define lan_devices = { "br-lan" }
+	define lan_subnets = { 10.0.0.0/24, 192.168.26.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+	define wan_devices = { "pppoe-wan" }
+	define wan_subnets = { 10.11.12.0/24, 2001:db8:54:321::/64 }
+
+	define guest_devices = { "br-guest" }
+	define guest_subnets = { 10.1.0.0/24, 192.168.27.0/24, 2001:db8:1000::/60, fd63:e2f:f706::/60 }
+
+
+	#
+	# Limits
+	#
+
+	limit wan.log_limit {
+		comment "wan log limit"
+		rate 10/minute
+	}
+
+
+	#
+	# User includes
+	#
+
+	include "/etc/nftables.d/*.nft"
+
+
+	#
+	# Filter rules
+	#
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "pppoe-wan" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "br-guest" jump input_guest comment "!fw4: Handle guest IPv4/IPv6 input traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "pppoe-wan" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "br-guest" jump forward_guest comment "!fw4: Handle guest IPv4/IPv6 forward traffic"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "pppoe-wan" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "br-guest" jump output_guest comment "!fw4: Handle guest IPv4/IPv6 output traffic"
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority filter; policy accept;
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject with icmpx type port-unreachable comment "!fw4: Reject any other traffic"
+	}
+
+	chain input_lan {
+		udp dport 1904 counter drop comment "!fw4: Quiet drop from lan"
+		jump accept_from_lan
+	}
+
+	chain output_lan {
+		jump accept_to_lan
+	}
+
+	chain forward_lan {
+		tcp dport 23 counter jump reject_to_guest comment "!fw4: Quiet reject to guest"
+		tcp dport 24 counter jump log_reject_to_guest comment "!fw4: Reject to guest"
+		jump accept_to_lan
+	}
+
+	chain accept_from_lan {
+		iifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain accept_to_lan {
+		oifname "br-lan" counter accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+
+	chain input_wan {
+		udp dport 1900 counter jump drop_from_wan comment "!fw4: Quiet drop"
+		udp dport 1901 counter jump log_drop_from_wan comment "!fw4: Drop"
+		udp dport 1902 limit name "wan.log_limit" log prefix "Logged drop: "
+		udp dport 1902 counter jump log_drop_from_wan comment "!fw4: Logged drop"
+		udp dport 1903 counter accept comment "!fw4: Quiet accept"
+		jump log_drop_from_wan
+	}
+
+	chain output_wan {
+		jump accept_to_wan
+	}
+
+	chain forward_wan {
+		jump reject_to_wan
+		limit name "wan.log_limit" log prefix "drop wan forward: "
+	}
+
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid limit name "wan.log_limit" log prefix "drop wan invalid ct state: "
+		meta nfproto ipv4 oifname "pppoe-wan" ct state invalid counter drop comment "!fw4: Prevent NAT leakage"
+		oifname "pppoe-wan" counter accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+
+	chain reject_to_wan {
+		oifname "pppoe-wan" limit name "wan.log_limit" log prefix "reject wan out: "
+		oifname "pppoe-wan" counter jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+
+	chain log_drop_from_wan {
+		iifname "pppoe-wan" limit name "wan.log_limit" log prefix "drop wan in: "
+		jump drop_from_wan
+	}
+
+	chain drop_from_wan {
+		iifname "pppoe-wan" counter drop comment "!fw4: drop wan IPv4/IPv6 traffic"
+	}
+
+	chain input_guest {
+		jump reject_from_guest
+	}
+
+	chain output_guest {
+		jump accept_to_guest
+	}
+
+	chain forward_guest {
+		jump log_reject_to_guest
+		log prefix "drop guest forward: "
+	}
+
+	chain accept_to_guest {
+		oifname "br-guest" counter accept comment "!fw4: accept guest IPv4/IPv6 traffic"
+	}
+
+	chain reject_from_guest {
+		iifname "br-guest" counter log prefix "reject guest in: " jump handle_reject comment "!fw4: reject guest IPv4/IPv6 traffic"
+	}
+
+	chain log_reject_to_guest {
+		oifname "br-guest" log prefix "reject guest out: "
+		jump reject_to_guest
+	}
+
+	chain reject_to_guest {
+		oifname "br-guest" counter jump handle_reject comment "!fw4: reject guest IPv4/IPv6 traffic"
+	}
+
+
+	#
+	# NAT rules
+	#
+
+	chain dstnat {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "pppoe-wan" jump srcnat_wan comment "!fw4: Handle wan IPv4/IPv6 srcnat traffic"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+
+
+	#
+	# Raw rules (notrack)
+	#
+
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+	}
+
+
+	#
+	# Mangle rules
+	#
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain mangle_postrouting {
+		type filter hook postrouting priority mangle; policy accept;
+	}
+
+	chain mangle_input {
+		type filter hook input priority mangle; policy accept;
+	}
+
+	chain mangle_output {
+		type route hook output priority mangle; policy accept;
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+	}
+}
+-- End --

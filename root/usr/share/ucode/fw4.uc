@@ -2489,6 +2489,12 @@ return {
 		print(length(stmts) > 1 ? join('', stmts) : '');
 	},
 
+	/* A rule with "log 0" skips the log of the zone. This is in a chain of its own
+	 * then, so that the verdict chain still gets all packets. */
+	verdict_chain: function(name, log) {
+		return (log !== false && this.state.unlogged_chains?.[name]) ? `log_${name}` : name;
+	},
+
 	warn_unused_includes: function() {
 		for (let inc in this.state.includes)
 			if (inc.type == 'nftables' && !inc.used)
@@ -3245,7 +3251,7 @@ return {
 			break;
 
 		case false:
-			delete rule.log;
+			rule.log = false;
 		}
 
 		let ipsets = this.resolve_setmatches(data, rule.ipset, rule.proto);
@@ -3346,6 +3352,8 @@ return {
 					match_dest.dflags[r.target] = true;
 			}
 			else {
+				let log_zone;
+
 				r.chain = "output";
 
 				if (r.src) {
@@ -3365,10 +3373,12 @@ return {
 				if (r.target && r.dest && !r.dest.any) {
 					r.jump_chain = `${r.target}_to_${r.dest.zone.name}`;
 					r.dest.zone.dflags[r.target] = true;
+					log_zone = r.dest.zone;
 				}
 				else if (r.target && need_src_action_chain(r)) {
 					r.jump_chain = `${r.target}_from_${r.src.zone.name}`;
 					r.src.zone.sflags[r.target] = true;
+					log_zone = r.src.zone;
 				}
 				else if (r.target == "reject")
 					r.jump_chain = "handle_reject";
@@ -3376,6 +3386,9 @@ return {
 				/* that chain matches the zone, but some rules log ahead of it or have none */
 				if (r.src && (r.log || !r.target))
 					match_dest = r.dest?.zone;
+
+				if (r.log === false && r.target != "accept" && (log_zone?.log & 1))
+					(this.state.unlogged_chains ||= {})[r.jump_chain] = true;
 			}
 
 			if (r.device) {

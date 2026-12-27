@@ -100,7 +100,7 @@
      elif (rule.target == "helper"): -%}
 	ct helper set {{ fw4.quote(rule.set_helper.name, true) }} {%+
      elif (rule.jump_chain): -%}
-	jump {{ rule.jump_chain }} {%+
+	jump {{ fw4.verdict_chain(rule.jump_chain, rule.log) }} {%+
      elif (rule.target): -%}
 	{{ rule.target }} {%+
      endif -%}
