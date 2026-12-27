@@ -2403,6 +2403,146 @@ return {
 		return count;
 	},
 
+	/* nft merges overlapping entries only if a set has a single field. In other
+	 * sets it refuses an entry whose first or last address lies in an entry that
+	 * is loaded already. Leave out what other entries cover, and put the rest
+	 * into an order that nft accepts. */
+	filter_overlaps: function(set, entries) {
+		let bounds = (value, type) => {
+			if (type == "ether_addr") {
+				let macs = map(split(value, "-"), mac => replace(mac, /:/g, ""));
+
+				return [ macs[0], macs[1] ?? macs[0] ];
+			}
+
+			let a = this.parse_subnet(value)[0];
+			let mask = iptoarr(a.range ? arrtoip(map(iptoarr(a.addr), () => 255)) : a.mask);
+
+			return [
+				hexenc(chr(...map(iptoarr(a.addr), (x, i) => x & mask[i]))),
+				hexenc(chr(...map(iptoarr(a.addr2 ?? a.addr), (x, i) => x | (mask[i] ^ 255))))
+			];
+		};
+
+		let covers = (a, b) => !length(filter(a.fields, (x, i) => x[0] > b.fields[i][0] || x[1] < b.fields[i][1]));
+		let overlaps = (a, b) => !length(filter(a.fields, (x, i) => x[0] > b.fields[i][1] || x[1] < b.fields[i][0]));
+		let contains = (a, b, end) => !length(filter(a.fields, (x, i) => x[0] > b.fields[i][end] || x[1] < b.fields[i][end]));
+		let groups = {}, items = [], crossing = [];
+
+		/* entries with another port do not overlap */
+		for (let i, entry in entries) {
+			let item = { pos: i, entry, fields: [], after: [] }, key = "";
+
+			for (let n, value in entry) {
+				if (set.types[n] == "inet_service")
+					key += `${value} `;
+				else
+					push(item.fields, bounds(value, set.types[n]));
+			}
+
+			push(items, item);
+			push(groups[key] ||= [], item);
+		}
+
+		for (let key, group in groups) {
+			/* go along the field that tells most of them apart */
+			let field = 0, most = 0;
+
+			for (let n, range in group[0].fields) {
+				let count = length(uniq(map(group, e => e.fields[n][0])));
+
+				if (count > most) {
+					field = n;
+					most = count;
+				}
+			}
+
+			let open = [];
+
+			for (let item in sort(group, (a, b) => (a.fields[field][0] < b.fields[field][0]) ? -1 : (a.fields[field][0] > b.fields[field][0]))) {
+				open = filter(open, o => !o.skip && o.fields[field][1] >= item.fields[field][0]);
+
+				let others = filter(open, o => overlaps(o, item));
+
+				if (length(filter(others, o => covers(o, item)))) {
+					item.skip = true;
+					continue;
+				}
+
+				for (let o in others) {
+					if (covers(item, o))
+						o.skip = true;
+					else
+						push(crossing, [ o, item ]);
+				}
+
+				push(open, item);
+			}
+		}
+
+		let warn_overlap = (item, other) => {
+			item.skip = item.refused = true;
+			this.warn("Set '%s' ignoring entry '%s', it overlaps with '%s'",
+				set.name, join(" ", item.entry), join(" ", other.entry));
+		};
+
+		for (let pair in crossing) {
+			let a = pair[0], b = pair[1];
+
+			if (a.skip || b.skip)
+				continue;
+
+			let a_first = contains(b, a, 0) || contains(b, a, 1);
+			let b_first = contains(a, b, 0) || contains(a, b, 1);
+
+			if (a_first && b_first)
+				(a.pos < b.pos) ? warn_overlap(b, a) : warn_overlap(a, b);
+			else if (a_first)
+				push(b.after, a);
+			else if (b_first)
+				push(a.after, b);
+		}
+
+		let rv = [], add;
+
+		add = (item) => {
+			if (item.skip || item.added)
+				return;
+
+			item.added = "started";
+
+			for (let other in item.after) {
+				if (other.added == "started")
+					return warn_overlap(item, other);
+
+				add(other);
+			}
+
+			item.added = true;
+			push(rv, item.entry);
+		};
+
+		map(items, add);
+
+		/* what only a refused entry covered comes back */
+		if (length(filter(items, item => item.refused)))
+			return this.filter_overlaps(set, map(filter(items, item => !item.refused), item => item.entry));
+
+		return rv;
+	},
+
+	foreach_setentry: function(set, cb) {
+		let entries = [];
+		let add = (set.interval && length(set.types) > 1) ? (entry) => push(entries, entry) : cb;
+
+		map(set.entries, add);
+
+		if (set.loadfile)
+			this.parse_setfile(set, add);
+
+		map(this.filter_overlaps(set, entries), cb);
+	},
+
 	print_setentries: function(set) {
 		let first = true;
 		let printer = (entry) => {
@@ -2414,10 +2554,7 @@ return {
 			print("\t\t\t", join(" . ", entry), ",\n");
 		};
 
-		map(set.entries, printer);
-
-		if (set.loadfile)
-			this.parse_setfile(set, printer);
+		this.foreach_setentry(set, printer);
 
 		if (!first)
 			print("\t\t}\n");

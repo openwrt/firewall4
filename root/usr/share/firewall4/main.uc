@@ -14,7 +14,7 @@ function read_state() {
 }
 
 function reload_sets() {
-	let state = read_state(),
+	let state = fw4.state = read_state(),
 	    sets = fw4.check_set_types();
 
 	for (let set in state.ipsets) {
@@ -42,10 +42,7 @@ function reload_sets() {
 
 		print(`flush set inet fw4 ${set.name}\n`);
 
-		map(set.entries, printer);
-
-		if (set.loadfile)
-			fw4.parse_setfile(set, printer);
+		fw4.foreach_setentry(set, printer);
 
 		if (!first)
 			print("}\n\n");
