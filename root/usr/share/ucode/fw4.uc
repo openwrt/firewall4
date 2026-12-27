@@ -311,6 +311,16 @@ function subnets_split_af(x) {
 	return rv;
 }
 
+/* a network without an address (of the family), such as one that is down,
+ * matches nothing */
+function matches_nothing(x, family) {
+	let wanted = filter(to_array(x), a => !a.invert);
+	let networks = filter(wanted, a => !length(a.addrs) || a.addrs[0].host);
+
+	return length(networks) > 0 &&
+		!length(filter(wanted, a => length(filter(a.addrs, addr => !family || addr.family == family))));
+}
+
 /* one address, or that of a host with the length of its prefix */
 function is_host(a) {
 	return !a.range && (a.host || a.bits == ((a.family == 6) ? 128 : 32) || a.addr != apply_mask(a.addr, a.bits));
@@ -2997,7 +3007,8 @@ return {
 			]);
 
 		// emit zone jump rules for each device group
-		if (length(match_devices) || length(match_subnets[0]) || length(match_subnets[1])) {
+		if (!matches_nothing(zone.subnet) &&
+		    (length(match_devices) || length(match_subnets[0]) || length(match_subnets[1]))) {
 			for (let devgroup in devices) {
 				// check if there's no AF specific bits, in this case we can do AF agnostic matching
 				if (!family && !length(match_subnets[0]) && !length(match_subnets[1])) {
@@ -3021,11 +3032,11 @@ return {
 
 		zone.match_rules = match_rules;
 
-		zone.masq4_src_subnets = subnets_group_by_masking(masq_src_subnets[0]);
-		zone.masq4_dest_subnets = subnets_group_by_masking(masq_dest_subnets[0]);
+		zone.masq4_src_subnets = matches_nothing(zone.masq_src, 4) ? [] : subnets_group_by_masking(masq_src_subnets[0]);
+		zone.masq4_dest_subnets = matches_nothing(zone.masq_dest, 4) ? [] : subnets_group_by_masking(masq_dest_subnets[0]);
 
-		zone.masq6_src_subnets = subnets_group_by_masking(masq_src_subnets[1]);
-		zone.masq6_dest_subnets = subnets_group_by_masking(masq_dest_subnets[1]);
+		zone.masq6_src_subnets = matches_nothing(zone.masq_src, 6) ? [] : subnets_group_by_masking(masq_src_subnets[1]);
+		zone.masq6_dest_subnets = matches_nothing(zone.masq_dest, 6) ? [] : subnets_group_by_masking(masq_dest_subnets[1]);
 
 		zone.sflags = {};
 		zone.sflags[zone.input] = true;
@@ -3244,6 +3255,11 @@ return {
 			/* a negated protocol list matches none of its protocols, so it becomes one rule */
 			if (length(protos_neg) > 1)
 				rule.proto = [ { invert: true, names: map(protos_neg, p => p.name) } ];
+		}
+
+		if (matches_nothing(rule.src_ip) || matches_nothing(rule.dest_ip)) {
+			this.warn_section(data, "refers to a network without an address, skipping");
+			return;
 		}
 
 		if (rule.start_date && rule.stop_date && this.timestamp(rule.start_date) > this.timestamp(rule.stop_date)) {
@@ -3599,6 +3615,11 @@ return {
 		if (!(redir.target in ["dnat", "snat"])) {
 			this.warn_section(data, "has invalid target specified, defaulting to dnat");
 			redir.target = "dnat";
+		}
+
+		if (matches_nothing(redir.src_ip) || matches_nothing(redir.src_dip) || matches_nothing(redir.dest_ip)) {
+			this.warn_section(data, "refers to a network without an address, skipping");
+			return;
 		}
 
 		if (redir.start_date && redir.stop_date && this.timestamp(redir.start_date) > this.timestamp(redir.stop_date)) {
@@ -4078,6 +4099,11 @@ return {
 
 		if (snat.snat_ip && length(filter(snat.snat_ip.addrs, a => a.bits == -1 || a.invert))) {
 			this.warn_section(data, "must not use inversion or non-contiguous masks in 'snat_ip', ignoring section");
+			return;
+		}
+
+		if (matches_nothing(snat.src_ip) || matches_nothing(snat.dest_ip) || matches_nothing(snat.snat_ip)) {
+			this.warn_section(data, "refers to a network without an address, skipping");
 			return;
 		}
 
