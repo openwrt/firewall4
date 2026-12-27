@@ -2364,13 +2364,17 @@ return {
 		}
 	},
 
+	timestamp: function(stamp) {
+		return timegm({
+			year: stamp.year, mon: stamp.month, mday: stamp.day,
+			hour: stamp.hour, min: stamp.min, sec: stamp.sec
+		});
+	},
+
 	/* nft takes a plain number for UTC and any other notation for local time */
 	datetime: function(stamp, utc) {
 		if (utc)
-			return sprintf('"%d"', timegm({
-				year: stamp.year, mon: stamp.month, mday: stamp.day,
-				hour: stamp.hour, min: stamp.min, sec: stamp.sec
-			}));
+			return sprintf('"%d"', this.timestamp(stamp));
 
 		return sprintf('"%04d-%02d-%02d %02d:%02d:%02d"',
 		               stamp.year, stamp.month, stamp.day,
@@ -3242,6 +3246,11 @@ return {
 				rule.proto = [ { invert: true, names: map(protos_neg, p => p.name) } ];
 		}
 
+		if (rule.start_date && rule.stop_date && this.timestamp(rule.start_date) > this.timestamp(rule.stop_date)) {
+			this.warn_section(data, "has a 'start_date' after its 'stop_date', skipping");
+			return;
+		}
+
 		if (rule.utc_time && rule.weekdays)
 			this.warn_section(data, "matches weekdays in local time, which nft offers no UTC variant of");
 
@@ -3590,6 +3599,11 @@ return {
 		if (!(redir.target in ["dnat", "snat"])) {
 			this.warn_section(data, "has invalid target specified, defaulting to dnat");
 			redir.target = "dnat";
+		}
+
+		if (redir.start_date && redir.stop_date && this.timestamp(redir.start_date) > this.timestamp(redir.stop_date)) {
+			this.warn_section(data, "has a 'start_date' after its 'stop_date', skipping");
+			return;
 		}
 
 		if (redir.utc_time && redir.weekdays)
@@ -4064,6 +4078,11 @@ return {
 
 		if (snat.snat_ip && length(filter(snat.snat_ip.addrs, a => a.bits == -1 || a.invert))) {
 			this.warn_section(data, "must not use inversion or non-contiguous masks in 'snat_ip', ignoring section");
+			return;
+		}
+
+		if (snat.start_date && snat.stop_date && this.timestamp(snat.start_date) > this.timestamp(snat.stop_date)) {
+			this.warn_section(data, "has a 'start_date' after its 'stop_date', skipping");
 			return;
 		}
 
