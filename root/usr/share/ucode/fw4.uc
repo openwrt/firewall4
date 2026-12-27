@@ -379,6 +379,20 @@ let is_family = (x, v) => (!x.family || x.family == v);
 let family_is_ipv4 = (x) => (!x.family || x.family == 4);
 let family_is_ipv6 = (x) => (!x.family || x.family == 6);
 
+// On a non-matching side only a common family restricts the rule.
+function zone_constraint(ref) {
+	if (type(ref) != "array")
+		return ref?.zone;
+
+	let family = ref[0].zone.family;
+
+	for (let r in ref)
+		if (r.zone.family != family)
+			return null;
+
+	return { family };
+}
+
 function infer_family(f, objects) {
 	let res = f;
 	let by = null;
@@ -643,6 +657,10 @@ function nft_try_hw_offload(devices) {
 
 
 return {
+	features: {
+		zone_lists: true
+	},
+
 	read_kernel_version: function() {
 		let fd = fs.open("/proc/version", "r"),
 		    v = 0;
@@ -1207,7 +1225,7 @@ return {
 		return this.cursor.get_all("firewall", sid);
 	},
 
-	parse_options: function(s, spec) {
+	parse_options: function(s, spec, parsed) {
 		let rv = {};
 
 		for (let key, val in spec) {
@@ -1216,7 +1234,7 @@ return {
 			    flags = val[2] || 0,
 			    parsefn = (flags & PARSE_LIST) ? "parse_list" : "parse_opt";
 
-			let res = this[parsefn](s, key, datatype, defval, flags);
+			let res = parsed?.[key] ?? this[parsefn](s, key, datatype, defval, flags);
 
 			if (res !== res)
 				return false;
@@ -2691,7 +2709,85 @@ return {
 		push(this.state.zones ||= [], zone);
 	},
 
+	// Resolve explicit lists once. Scalar options still go through parse_options().
+	parse_zone_lists: function(data, options, parsed) {
+		let lists = filter(options, opt => type(data[opt]) == "array");
+
+		if (!length(lists))
+			return false;
+
+		if (type(data.enabled) != "array")
+			parsed.enabled = this.parse_bool(data.enabled);
+
+		if (parsed.enabled === false) {
+			this.warn_section(data, "is disabled, ignoring section");
+			return true;
+		}
+
+		for (let opt in lists) {
+			if (!length(data[opt])) {
+				this.warn_section(data, `option '${opt}' must not be an empty list, skipping`);
+				return true;
+			}
+
+			let refs = [];
+
+			for (let val in uniq(data[opt])) {
+				let ref = type(val) == "string" && this.parse_zone_ref(val);
+
+				if (!ref) {
+					this.warn_section(data, `option '${opt}' specifies invalid zone '${val}', skipping`);
+					return true;
+				}
+
+				push(refs, ref);
+			}
+
+			if (index(data[opt], '*') != -1 && length(refs) > 1) {
+				this.warn_section(data, `option '${opt}' must not combine '*' with named zones, skipping`);
+				return true;
+			}
+
+			parsed[opt] = length(refs) == 1 ? refs[0] : refs;
+		}
+
+		return false;
+	},
+
+	// Expand just the matching sides, after common protocol and family checks.
+	expand_zone_lists: function(data, rule, options, family) {
+		let lists = filter(options, opt => type(rule[opt]) == "array");
+		let sections = [ { src: rule.src, dest: rule.dest, family } ];
+
+		for (let opt in lists) {
+			let desc = opt == "src" ? "source zone" : "destination zone";
+			let expanded = [];
+
+			for (let section in sections) {
+				for (let val in rule[opt]) {
+					let copy = { ...section };
+					copy[opt] = val;
+					copy.family = infer_family(section.family, [ val.zone, `${desc} '${val.zone.name}'` ]);
+
+					if (type(copy.family) == "string")
+						this.warn_section(data, `${copy.family}, skipping`);
+					else
+						push(expanded, copy);
+				}
+			}
+
+			sections = expanded;
+		}
+
+		return sections;
+	},
+
 	parse_forwarding: function(data) {
+		let zones = {};
+
+		if (this.parse_zone_lists(data, [ "src", "dest" ], zones))
+			return;
+
 		let fwd = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -2700,7 +2796,7 @@ return {
 
 			src: [ "zone_ref", null, REQUIRED ],
 			dest: [ "zone_ref", null, REQUIRED ]
-		});
+		}, zones);
 
 		if (fwd === false) {
 			this.warn_section(data, "skipped due to invalid options");
@@ -2742,13 +2838,20 @@ return {
 			return;
 		}
 
-		add_rule(family, fwd);
+		for (let m in this.expand_zone_lists(data, fwd, [ "src", "dest" ], family)) {
+			add_rule(m.family, { ...fwd, ...m });
 
-		if (fwd.dest.zone)
-			fwd.dest.zone.dflags.accept = true;
+			if (m.dest.zone)
+				m.dest.zone.dflags.accept = true;
+		}
 	},
 
 	parse_rule: function(data) {
+		let zones = {};
+
+		if (this.parse_zone_lists(data, [ "src", "dest" ], zones))
+			return;
+
 		let rule = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -2801,7 +2904,7 @@ return {
 			log_limit: [ "limit" ],
 
 			target: [ "target" ]
-		});
+		}, zones);
 
 		if (rule === false) {
 			this.warn_section(data, "skipped due to invalid options");
@@ -2812,7 +2915,7 @@ return {
 			return;
 		}
 
-		if (rule.target in ["helper", "notrack"] && (!rule.src || !rule.src.zone)) {
+		if (rule.target in ["helper", "notrack"] && (!rule.src || rule.src.any)) {
 			this.warn_section(data, `must specify a source zone for target '${rule.target}'`);
 			return;
 		}
@@ -2863,6 +2966,10 @@ return {
 
 		if (ipsets === null)
 			return;
+
+		let source_only = rule.target in [ "helper", "notrack" ];
+		let sides = source_only ? [ "src" ] : [ "src", "dest" ];
+		let matches, set_chain;
 
 		let need_src_action_chain = (rule) => (rule.src?.zone?.log && rule.target != "accept");
 
@@ -2919,6 +3026,12 @@ return {
 				push(r.setmatches ||= [], { ...e.match, name: e.set.name, fields: set_types });
 			}
 
+			for (let m in matches)
+				if (!family || is_family(m, family))
+					set_chain({ ...r, ...m, family: family || m.family || 0 });
+		};
+
+		set_chain = (r) => {
 			if (r.target == "notrack") {
 				r.chain = `notrack_${r.src.zone.name}`;
 				r.src.zone.dflags.notrack = true;
@@ -3023,7 +3136,7 @@ return {
 				sip, "source IP",
 				dip, "destination IP",
 				rule.src?.zone, "source zone",
-				rule.dest?.zone, "destination zone",
+				source_only ? zone_constraint(rule.dest) : rule.dest?.zone, "destination zone",
 				rule.helper, "helper match",
 				rule.set_helper, "helper to set"
 			]);
@@ -3032,6 +3145,8 @@ return {
 				this.warn_section(data, `${family}, skipping`);
 				continue;
 			}
+
+			matches = this.expand_zone_lists(data, rule, sides, family);
 
 			let has_ipv4_specifics = (length(sip[0]) || length(dip[0]) || length(itypes4) || rule.dscp !== null);
 			let has_ipv6_specifics = (length(sip[1]) || length(dip[1]) || length(itypes6) || rule.dscp !== null);
@@ -3087,6 +3202,11 @@ return {
 	},
 
 	parse_redirect: function(data) {
+		let zones = {};
+
+		if (this.parse_zone_lists(data, [ "src", "dest" ], zones))
+			return;
+
 		let redir = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -3137,7 +3257,7 @@ return {
 			log_limit: [ "limit" ],
 
 			target: [ "target", "dnat" ]
-		});
+		}, zones);
 
 		if (redir === false) {
 			this.warn_section(data, "skipped due to invalid options");
@@ -3206,16 +3326,20 @@ return {
 			if (!redir.dest && redir.dest_ip && resolve_dest(redir))
 				this.warn_section(data, `does not specify a destination, assuming '${redir.dest.zone.name}'`);
 
-			if (redir.reflection && redir.dest?.zone && redir.src.zone.masq) {
-				redir.dest.zone.dflags.accept = true;
-				redir.dest.zone.dflags.dnat = true;
-				redir.dest.zone.dflags.snat = true;
+			for (let src in to_array(redir.src)) {
+				if (redir.reflection && src.zone.masq && redir.dest && !redir.dest.any) {
+					for (let dest in to_array(redir.dest)) {
+						dest.zone.dflags.accept = true;
+						dest.zone.dflags.dnat = true;
+						dest.zone.dflags.snat = true;
+					}
+				}
+
+				if (redir.helper)
+					src.zone.dflags.helper = true;
+
+				src.zone.dflags.dnat = true;
 			}
-
-			if (redir.helper)
-				redir.src.zone.dflags.helper = true;
-
-			redir.src.zone.dflags[redir.target] = true;
 		}
 		else {
 			if (!redir.dest)
@@ -3233,7 +3357,8 @@ return {
 			else if (redir.helper)
 				return this.warn_section(data, "must not use 'helper' option for snat target");
 
-			redir.dest.zone.dflags[redir.target] = true;
+			for (let dest in to_array(redir.dest))
+				dest.zone.dflags.snat = true;
 		}
 
 		let add_rule = (family, proto, saddrs, daddrs, raddrs, sport, dport, rport, ipsets, redir) => {
@@ -3303,6 +3428,12 @@ return {
 			};
 		};
 
+		let dnat = redir.target == "dnat";
+		let multi = type(redir.src) == "array" || type(redir.dest) == "array";
+
+		// Default to IPv4 unless a destination zone is IPv6 only.
+		let fallback = length(filter(to_array(redir.dest), d => d.zone?.family == 6)) ? 0 : 4;
+
 		for (let proto in redir.proto) {
 			let sip, dip, rip, iip, eip, refip, sport, dport, rport;
 			let family = redir.family;
@@ -3358,8 +3489,8 @@ return {
 				sip, "source IP",
 				dip, "destination IP",
 				rip, "rewrite IP",
-				redir.src?.zone, "source zone",
-				redir.dest?.zone, "destination zone",
+				dnat ? redir.src?.zone : zone_constraint(redir.src), "source zone",
+				dnat ? zone_constraint(redir.dest) : redir.dest?.zone, "destination zone",
 				redir.helper, "helper match"
 			]);
 
@@ -3368,9 +3499,11 @@ return {
 				continue;
 			}
 
-			/* build reflection rules */
-			if (redir.target == "dnat" && redir.reflection &&
-			    (length(rip[0]) || length(rip[1])) && redir.src?.zone && redir.dest?.zone) {
+			let matches = this.expand_zone_lists(data, redir, [ dnat ? "src" : "dest" ], family);
+
+			/* Reflect once per internal zone across all matching ingress zones. */
+			if (dnat && length(matches) && redir.reflection && redir.dest && !redir.dest.any &&
+			    (length(rip[0]) || length(rip[1]))) {
 				let reflection_sets = filter(ipsets, e => {
 					let set_types = map_setmatch(e.set, e.match, proto.name);
 
@@ -3402,13 +3535,34 @@ return {
 					mark: redir.mark
 				};
 
-				let eaddrs = length(dip) ? dip : subnets_split_af({ addrs: map(redir.src.zone.related_subnets, to_hostaddr) });
-				let rzones = length(redir.reflection_zone) ? redir.reflection_zone : [ redir.dest ];
+				let external = [], masq = [ false, false ];
+
+				for (let m in matches) {
+					for (let i = 0; i <= 1; i++) {
+						let af = i ? 6 : 4;
+
+						if (!m.src.zone[i ? "masq6" : "masq"] || (multi && !is_family(m, af)))
+							continue;
+
+						masq[i] = true;
+						for (let addr in m.src.zone.related_subnets)
+							if (addr.family == af)
+								push(external, to_hostaddr(addr));
+					}
+				}
+
+				let eaddrs = length(dip) ? dip : subnets_split_af({ addrs: external });
+				let rzones = length(redir.reflection_zone) ? redir.reflection_zone : to_array(redir.dest);
+
+				if (multi && length(redir.reflection_zone)) {
+					let names = map(rzones, r => r.zone.name);
+					rzones = filter(rzones, (r, i) => index(names, r.zone.name) == i);
+				}
 
 				for (let rzone in rzones) {
-					if (!is_family(rzone, family)) {
+					if (multi && family && !is_family(rzone.zone, family)) {
 						this.warn_section(data,
-							`is restricted to IPv${family} but referenced reflection zone is IPv${rzone.family} only, skipping`);
+							`is restricted to IPv${family} but referenced reflection zone is IPv${rzone.zone.family} only, skipping`);
 						continue;
 					}
 
@@ -3422,7 +3576,7 @@ return {
 						});
 						let ipset_only = length(refsets) && !length(dip);
 
-						if (redir.src.zone[i ? "masq6" : "masq"] && length(rip[i])) {
+						if (masq[i] && length(rip[i]) && (!multi || is_family(rzone.zone, i ? 6 : 4))) {
 							let snat_addr = refaddrs[i]?.[0];
 
 							/* For internal reflection sources try to find a suitable candiate IP
@@ -3476,8 +3630,15 @@ return {
 				}
 			}
 
-			if (length(rip[0]) > 1 || length(rip[1]) > 1)
+			if ((!multi || proto == redir.proto[0]) && (length(rip[0]) > 1 || length(rip[1]) > 1))
 				this.warn_section(data, "specifies multiple rewrite addresses, using only first one");
+
+			let add_main = (af, saddrs, daddrs, raddrs) => {
+				for (let m in matches)
+					if (!af || is_family(m, af))
+						add_rule(af || (m.family ?? fallback), proto, saddrs, daddrs, raddrs,
+						         sport, dport, rport, ipsets, { ...redir, ...m });
+			};
 
 			let has_ip4_addr = length(sip[0]) || length(dip[0]) || length(rip[0]),
 			    has_ip6_addr = length(sip[1]) || length(dip[1]) || length(rip[1]),
@@ -3485,11 +3646,7 @@ return {
 
 			/* check if there's no AF specific bits, in this case we can do an AF agnostic rule */
 			if (!family && !has_any_addr) {
-				/* for backwards compatibility, treat unspecified family as IPv4 unless user explicitly requested any (0) */
-				if (family == null)
-					family = 4;
-
-				add_rule(family, proto, [], [], null, sport, dport, rport, ipsets, redir);
+				add_main(family, [], [], null);
 			}
 
 			/* we need to emit one or two AF specific rules */
@@ -3497,19 +3654,24 @@ return {
 				if ((!family || family == 4) && (!has_any_addr || has_ip4_addr)) {
 					for (let saddrs in subnets_group_by_masking(sip[0]))
 						for (let daddrs in subnets_group_by_masking(dip[0]))
-							add_rule(4, proto, saddrs, daddrs, rip[0], sport, dport, rport, ipsets, redir);
+							add_main(4, saddrs, daddrs, rip[0]);
 				}
 
 				if ((!family || family == 6) && (!has_any_addr || has_ip6_addr)) {
 					for (let saddrs in subnets_group_by_masking(sip[1]))
 						for (let daddrs in subnets_group_by_masking(dip[1]))
-							add_rule(6, proto, saddrs, daddrs, rip[1], sport, dport, rport, ipsets, redir);
+							add_main(6, saddrs, daddrs, rip[1]);
 				}
 			}
 		}
 	},
 
 	parse_nat: function(data) {
+		let zones = {};
+
+		if (this.parse_zone_lists(data, [ "src" ], zones))
+			return;
+
 		let snat = this.parse_options(data, {
 			enabled: [ "bool", "1" ],
 
@@ -3553,7 +3715,7 @@ return {
 			log: [ "string" ],
 
 			target: [ "target", "masquerade" ]
-		});
+		}, zones);
 
 		if (snat === false) {
 			this.warn_section(data, "skipped due to invalid options");
@@ -3573,7 +3735,7 @@ return {
 			this.warn_section(data, "needs either 'snat_ip' or 'snat_port' for target snat, ignoring section");
 			return;
 		}
-		else if (snat.target == "npt" && !snat.src?.zone && !snat.device) {
+		else if (snat.target == "npt" && (!snat.src || snat.src.any) && !snat.device) {
 			this.warn_section(data, "needs either 'src' or 'device' for target npt, ignoring section");
 			return;
 		}
@@ -3649,7 +3811,7 @@ return {
 
 		/* The zone gets the npt flag, not the dnat flag: the dnat flag also
 		 * accepts all translated traffic, but the forward rules must decide. */
-		let add_npt_rules = (family, proto, internal, external) => {
+		let add_npt_rules = (family, proto, internal, external, snat) => {
 			let zone = snat.src?.zone;
 			let n = { ...snat, family: family, proto: proto, has_addrs: true, has_ports: false };
 
@@ -3697,7 +3859,7 @@ return {
 				break;
 			}
 
-			if (length(rip[0]) > 1 || length(rip[1]) > 1)
+			if ((type(snat.src) != "array" || proto == snat.proto[0]) && (length(rip[0]) > 1 || length(rip[1]) > 1))
 				this.warn_section(data, "specifies multiple rewrite addresses, using only first one");
 
 			family = infer_family(family, [
@@ -3712,41 +3874,47 @@ return {
 				continue;
 			}
 
-			if (snat.src?.zone)
-				snat.src.zone.dflags.snat = true;
+			let matches = this.expand_zone_lists(data, snat, [ "src" ], family);
 
-			/* if no family was configured, infer target family from IP addresses */
-			if (family === null) {
-				if ((length(sip[0]) || length(dip[0]) || length(rip[0])) && !length(sip[1]) && !length(dip[1]) && !length(rip[1]))
-					family = 4;
-				else if ((length(sip[1]) || length(dip[1]) || length(rip[1])) && !length(sip[0]) && !length(dip[0]) && !length(rip[0]))
-					family = 6;
-				else
-					family = 4; /* default to IPv4 only for backwards compatibility, unless an explict family any was configured */
+			for (let m in matches) {
+				if (m.src?.zone)
+					m.src.zone.dflags.snat = true;
+
+				// Apply the IPv4 default only after considering the outbound zone.
+				if (m.family === null)
+					m.family = 4;
 			}
+
+			let add_nat = (af, saddrs, daddrs, raddrs) => {
+				for (let m in matches)
+					if (!af || is_family(m, af))
+						add_rule(af || m.family, proto, saddrs, daddrs, raddrs,
+						         sport, dport, rport, { ...snat, ...m });
+			};
 
 			if (snat.target == "npt") {
 				let af = (family == 6) ? 1 : 0;
 
-				add_npt_rules(family, proto, sip[af][0], rip[af][0]);
+				for (let m in matches)
+					add_npt_rules(family, proto, sip[af][0], rip[af][0], { ...snat, ...m });
 			}
 
 			/* check if there's no AF specific bits, in this case we can do an AF agnostic rule */
 			else if (!family && !length(sip[0]) && !length(sip[1]) && !length(dip[0]) && !length(dip[1]) && !length(rip[0]) && !length(rip[1])) {
-				add_rule(0, proto, [], [], null, sport, dport, rport, snat);
+				add_nat(0, [], [], null);
 			}
 
 			/* we need to emit one or two AF specific rules */
 			else {
-				if (family == 0 || family == 4)
+				if (!family || family == 4)
 					for (let saddr in subnets_group_by_masking(sip[0]))
 						for (let daddr in subnets_group_by_masking(dip[0]))
-							add_rule(4, proto, saddr, daddr, rip[0], sport, dport, rport, snat);
+							add_nat(4, saddr, daddr, rip[0]);
 
-				if (family == 0 || family == 6)
+				if (!family || family == 6)
 					for (let saddr in subnets_group_by_masking(sip[1]))
 						for (let daddr in subnets_group_by_masking(dip[1]))
-							add_rule(6, proto, saddr, daddr, rip[1], sport, dport, rport, snat);
+							add_nat(6, saddr, daddr, rip[1]);
 			}
 		}
 	},

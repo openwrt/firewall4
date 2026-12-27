@@ -1,0 +1,106 @@
+Check the default family of port redirects and emit one reflection pair
+per internal zone even when multiple ingress zones match.
+
+LLM assisted test case selection
+
+-- Testcase --
+{%
+	fw4.cursor = require("uci").cursor();
+	fw4.state = {
+		zones: []
+	};
+
+	for (let name, family in {
+		wan: 0,
+		other: 0,
+		v4: 4,
+		v6: 6,
+		both: 0
+	}) {
+		push(fw4.state.zones, {
+			name,
+			family,
+			dflags: {}
+		});
+	}
+
+	/**
+	 * Check that a port redirect produces one rule for the expected family.
+	 *
+	 * @param {string|string[]} dest The destination zone or zone list.
+	 * @param {string|null} family The configured family or null when omitted.
+	 * @param {number} expected The expected family, with 0 for dual stack.
+	 */
+	function check(dest, family, expected) {
+		fw4.state.redirects = [];
+
+		fw4.parse_redirect({
+			name: "port redirect",
+			src: "wan",
+			dest,
+			family,
+			proto: "tcp",
+			src_dport: "8080",
+			target: "DNAT"
+		});
+
+		let rules = fw4.redirects("dstnat_wan");
+
+		assert(length(rules) == 1 && rules[0].family === expected, `family for ${dest}`);
+	}
+
+	check("both", null, 4);
+	check([ "both", "other" ], null, 4);
+	check([ "both", "v4" ], null, 4);
+	check([ "both", "v6" ], null, 0);
+	check([ "v4", "v6" ], null, 0);
+	check([ "both", "other" ], "any", 0);
+	check([ "both", "other" ], "ipv6", 6);
+
+	// Both ingress chains need a main rule. Each internal zone needs
+	// just one pair of reflection rules, even with two external addresses.
+	for (let name, addr in {
+		wan: "192.0.2.1/24",
+		other: "198.51.100.1/24",
+		v4: "10.0.0.1/24",
+		both: "10.1.0.1/24"
+	}) {
+		let zone = fw4.parse_zone_ref(name).zone;
+
+		zone.related_subnets = fw4.parse_subnet(addr);
+		zone.masq = name == "wan" || name == "other";
+	}
+
+	for (let reflection_zone in [ null, [ "both", "both" ] ]) {
+		fw4.state.redirects = [];
+
+		fw4.parse_redirect({
+			name: "reflect",
+			proto: "tcp",
+			target: "DNAT",
+			src: [ "wan", "other" ],
+			dest: [ "v4", "both" ],
+			dest_ip: "10.0.0.2",
+			src_dport: "8080",
+			reflection_zone
+		});
+
+		for (let zone in [ "wan", "other" ])
+			assert(length(fw4.redirects(`dstnat_${zone}`)) == 1);
+
+		for (let zone in [ "v4", "both" ]) {
+			let expected = reflection_zone != null && zone == "v4" ? 0 : 1;
+			let rules = fw4.redirects(`dstnat_${zone}`);
+
+			assert(length(rules) == expected && length(fw4.redirects(`srcnat_${zone}`)) == expected);
+
+			if (expected == 1)
+				assert(join(",", rules[0].daddrs_pos) == "192.0.2.1,198.51.100.1");
+		}
+	}
+%}
+-- End --
+
+-- Expect exitcode --
+0
+-- End --
