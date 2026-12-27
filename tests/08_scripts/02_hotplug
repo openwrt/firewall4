@@ -2,7 +2,8 @@ Testing that the interface hotplug script runs "fw4 update" for an ifupdate,
 which reloads the firewall from its one rendering of the ruleset only if a
 refresh does not vouch for the loaded ruleset, and that the script reloads
 whenever the update fails. An ifup and a changed route always reload, which
-ends the flows offloaded with the old PPPoE session or gateway.
+ends the flows offloaded with the old PPPoE session or gateway. For an
+interface without a zone it does not ask fw4 for a zone without a name.
 
 -- Testcase --
 {%
@@ -52,6 +53,9 @@ calls >/dev/null
 event "no ruleset loaded" ACTION=ifup INTERFACE=wan DEVICE=eth1
 
 event "interface down" ACTION=ifdown INTERFACE=wan DEVICE=eth1
+
+answer network 1
+event "interface without a zone" ACTION=ifup INTERFACE=loopback DEVICE=lo
 -- End --
 
 -- Expect stdout --
@@ -99,4 +103,5 @@ utpl ACTION=includes
 no ruleset loaded:
 logger -t firewall Reloading firewall due to ifup of wan (eth1)
 interface down:
+interface without a zone:
 -- End --
