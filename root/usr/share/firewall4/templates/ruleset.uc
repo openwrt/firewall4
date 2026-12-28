@@ -128,10 +128,10 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): for (let rule in zone.match_rules): %}
 		{%+ include("zone-jump.uc", { fw4, zone, rule, direction: "input" }) %}
 {% endfor; endfor %}
+{% fw4.includes('chain-append', 'input') %}
 {% if (fw4.input_policy() == "reject"): %}
 		jump handle_reject
 {% endif %}
-{% fw4.includes('chain-append', 'input') %}
 	}
 
 	chain forward {
