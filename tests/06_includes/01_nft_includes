@@ -37,6 +37,10 @@ Testing the correct placement of potential include positions.
 # dummy
 -- End --
 
+-- File fs/open~_usr_share_nftables_d_include-chain-end-input_nft.txt --
+# dummy
+-- End --
+
 -- File fs/open~_usr_share_nftables_d_include-table-end-1_nft.txt --
 # dummy
 -- End --
@@ -51,6 +55,13 @@ Testing the correct placement of potential include positions.
 
 -- File uci/firewall.json --
 {
+	"defaults": [
+		{
+			"input": "REJECT",
+			"forward": "DROP",
+			"output": "DROP"
+		}
+	],
 	"zone": [
 		{
 			"name": "test",
@@ -110,6 +121,14 @@ Testing the correct placement of potential include positions.
 		},
 
 		{
+			".description": "Position 'chain-post' (or 'chain-append') will place an include at the bottom of a specified chain",
+			"path": "/usr/share/nftables.d/include-chain-end-input.nft",
+			"type": "nftables",
+			"position": "chain-post",
+			"chain": "input"
+		},
+
+		{
 			".description": "Position 'chain-pre' or 'chain-post' without chain option will yield and error",
 			"path": "/usr/share/nftables.d/include-chain-end-forward.nft",
 			"type": "nftables",
@@ -120,7 +139,7 @@ Testing the correct placement of potential include positions.
 -- End --
 
 -- Expect stderr --
-[!] Section @include[7] must specify 'chain' for position chain-append, ignoring section
+[!] Section @include[8] must specify 'chain' for position chain-append, ignoring section
 -- End --
 
 -- Expect stdout --
@@ -158,6 +177,8 @@ table inet fw4 {
 
 		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
 		iifname "eth0" jump input_test comment "!fw4: Handle test IPv4/IPv6 input traffic"
+		include "/usr/share/nftables.d/include-chain-end-input.nft"
+		jump handle_reject
 	}
 
 	chain forward {
