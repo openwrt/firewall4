@@ -464,7 +464,7 @@ table inet fw4 {
 	}
 
 	chain notrack_lan {
-		meta nfproto ipv6 fib daddr . mark oifname "pppoe-wan" udp dport 51820 counter notrack comment "!fw4: Lan to wan"
+		meta nfproto ipv6 udp dport 51820 fib daddr . mark oifname "pppoe-wan" counter notrack comment "!fw4: Lan to wan"
 		meta nfproto ipv4 fib daddr type unicast ip daddr 10.9.0.0/16 counter notrack comment "!fw4: To subnets"
 		fib daddr type unicast fib daddr . mark oifname != "eth9" counter notrack comment "!fw4: To negated devices"
 	}

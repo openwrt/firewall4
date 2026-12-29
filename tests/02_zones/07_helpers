@@ -236,7 +236,7 @@ table inet fw4 {
 
 	chain helper_test1 {
 		udp dport 69 ct helper set "tftp" comment "!fw4: TFTP connection tracking"
-		fib daddr . mark oifname "zone2" udp dport 6969 counter ct helper set "tftp" comment "!fw4: Helper to test2"
+		udp dport 6969 fib daddr . mark oifname "zone2" counter ct helper set "tftp" comment "!fw4: Helper to test2"
 	}
 
 	chain drop_from_test1 {
