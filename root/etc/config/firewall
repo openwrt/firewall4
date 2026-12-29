@@ -90,6 +90,15 @@ config rule
 	option family		ipv6
 	option target		ACCEPT
 
+# Pings above the limit get no answer, not even an error.
+config rule
+	option name		Drop-ICMPv6-Ping-Input
+	option src		wan
+	option proto		icmp
+	list icmp_type		echo-request
+	option family		ipv6
+	option target		DROP
+
 # Neighbour discovery has no limit, or a flood from the internet could use it
 # up and end the IPv6 connection. The kernel only takes these messages from
 # the same link (hop limit 255).
@@ -125,6 +134,15 @@ config rule
 	option limit		1000/sec
 	option family		ipv6
 	option target		ACCEPT
+
+config rule
+	option name		Drop-ICMPv6-Ping-Forward
+	option src		wan
+	option dest		*
+	option proto		icmp
+	list icmp_type		echo-request
+	option family		ipv6
+	option target		DROP
 
 config rule
 	option name		Allow-IPSec-ESP
