@@ -33,7 +33,7 @@ stub() {
 	chmod +x "$T/bin/$1"
 }
 
-stub flock 'exit 0'
+stub flock 'shift 2; exec "$@"'
 stub ubus 'exit 0'
 stub jsonfilter 'exit 0'
 stub firewall-init 'exit 0'

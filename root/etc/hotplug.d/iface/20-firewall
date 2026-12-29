@@ -3,6 +3,7 @@
 has_zone() {
 	fw4 -q network "$INTERFACE" >/dev/null && return 0
 	eval $(ubus call "network.interface.$INTERFACE" status | jsonfilter -e 'ZONE=@.data.zone')
+	[ -n "$ZONE" ] || return 1
 	fw4 -q zone "$ZONE" >/dev/null
 }
 
