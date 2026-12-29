@@ -2433,6 +2433,17 @@ return {
 		return null_if_empty(filter(addrs, a => (this.is_loopback_addr(a) == invert)));
 	},
 
+	/* the part of a zone match for locally generated packets on the loopback device, or the rest of it */
+	split_loopback: function(rule, loopback) {
+		let devices_pos = this.filter_loopback_devs(rule.devices_pos, loopback);
+		let subnets_pos = rule.devices_pos ? rule.subnets_pos : this.filter_loopback_addrs(rule.subnets_pos, loopback);
+
+		if (rule.devices_pos ? !devices_pos : rule.subnets_pos ? !subnets_pos : loopback)
+			return null;
+
+		return { ...rule, devices_pos, subnets_pos, local: loopback };
+	},
+
 
 	input_policy: function(reject_as_drop) {
 		return (!reject_as_drop || this.state.defaults.input != 'reject') ? this.state.defaults.input : 'drop';
@@ -3353,8 +3364,7 @@ return {
 				match_dest = r.dest?.zone;
 
 				/* the chain also serves the output hook then, where nft has no route lookup */
-				if (match_dest && length(filter(r.src.zone.match_rules, m =>
-				    this.filter_loopback_devs(m.devices_pos, true) || this.filter_loopback_addrs(m.subnets_pos, true)))) {
+				if (match_dest && length(filter(r.src.zone.match_rules, m => this.split_loopback(m, true)))) {
 					this.warn_section(data, "cannot match a destination zone for the loopback device, skipping");
 					return;
 				}

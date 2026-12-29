@@ -170,10 +170,9 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): %}
 {%  for (let rule in zone.match_rules): %}
 {%   if (zone.dflags.helper): %}
-{%    let devices_pos = fw4.filter_loopback_devs(rule.devices_pos, true); %}
-{%    let subnets_pos = fw4.filter_loopback_addrs(rule.subnets_pos, true); %}
-{%    if (devices_pos || subnets_pos): %}
-		{%+ include("zone-jump.uc", { fw4, zone, rule: { ...rule, devices_pos, subnets_pos }, direction: "helper" }) %}
+{%    let match = fw4.split_loopback(rule, true); %}
+{%    if (match): %}
+		{%+ include("zone-jump.uc", { fw4, zone, rule: match, direction: "helper" }) %}
 {%    endif %}
 {%   endif %}
 		{%+ include("zone-jump.uc", { fw4, zone, rule, direction: "output" }) %}
@@ -191,10 +190,9 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): %}
 {%  if (zone.dflags.helper): %}
 {%   for (let rule in zone.match_rules): %}
-{%    let devices_pos = fw4.filter_loopback_devs(rule.devices_pos, false); %}
-{%    let subnets_pos = fw4.filter_loopback_addrs(rule.subnets_pos, false); %}
-{%    if (rule.devices_neg || rule.subnets_neg || devices_pos || subnets_pos): %}
-		{%+ include("zone-jump.uc", { fw4, zone, rule: { ...rule, devices_pos, subnets_pos }, direction: "helper" }) %}
+{%    let match = fw4.split_loopback(rule, false); %}
+{%    if (match): %}
+		{%+ include("zone-jump.uc", { fw4, zone, rule: match, direction: "helper" }) %}
 {%    endif %}
 {%   endfor %}
 {%  endif %}
@@ -396,10 +394,9 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): %}
 {%  if (zone.dflags["notrack"]): %}
 {%   for (let rule in zone.match_rules): %}
-{%    let devices_pos = fw4.filter_loopback_devs(rule.devices_pos, false); %}
-{%    let subnets_pos = fw4.filter_loopback_addrs(rule.subnets_pos, false); %}
-{%    if (rule.devices_neg || rule.subnets_neg || devices_pos || subnets_pos): %}
-		{%+ include("zone-jump.uc", { fw4, zone, rule: { ...rule, devices_pos, subnets_pos }, direction: "notrack" }) %}
+{%    let match = fw4.split_loopback(rule, false); %}
+{%    if (match): %}
+		{%+ include("zone-jump.uc", { fw4, zone, rule: match, direction: "notrack" }) %}
 {%    endif %}
 {%   endfor %}
 {%  endif %}
@@ -413,10 +410,9 @@ table inet fw4 {
 {% for (let zone in fw4.zones()): %}
 {%  if (zone.dflags["notrack"]): %}
 {%   for (let rule in zone.match_rules): %}
-{%    let devices_pos = fw4.filter_loopback_devs(rule.devices_pos, true); %}
-{%    let subnets_pos = fw4.filter_loopback_addrs(rule.subnets_pos, true); %}
-{%    if (devices_pos || subnets_pos): %}
-		{%+ include("zone-jump.uc", { fw4, zone, rule: { ...rule, devices_pos, subnets_pos }, direction: "notrack" }) %}
+{%    let match = fw4.split_loopback(rule, true); %}
+{%    if (match): %}
+		{%+ include("zone-jump.uc", { fw4, zone, rule: match, direction: "notrack" }) %}
 {%    endif %}
 {%   endfor %}
 {%  endif %}

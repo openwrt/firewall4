@@ -460,7 +460,7 @@ table inet fw4 {
 
 	chain raw_output {
 		type filter hook output priority raw; policy accept;
-		iifname "lo" jump notrack_loopback comment "!fw4: Handle loopback IPv4/IPv6 notrack traffic"
+		oifname "lo" jump notrack_loopback comment "!fw4: Handle loopback IPv4/IPv6 notrack traffic"
 	}
 
 	chain notrack_lan {

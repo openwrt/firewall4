@@ -43,6 +43,23 @@ the src and dest options.
 			"name": "zone3",
 			"subnet": [ "127.0.0.1/8", "::1/128" ],
 			"auto_helper": 0
+		},
+		{
+			"name": "zone4",
+			"device": [ "lo", "eth0" ],
+			"subnet": [ "10.0.0.0/8" ],
+			"auto_helper": 0
+		},
+		{
+			"name": "zone5",
+			"device": [ "!wl+" ],
+			"auto_helper": 0
+		},
+		{
+			"name": "zone6",
+			"device": [ "eth0" ],
+			"subnet": [ "127.0.0.0/8", "10.0.0.0/8" ],
+			"auto_helper": 0
 		}
 	],
 	"rule": [
@@ -62,6 +79,25 @@ the src and dest options.
 			".description": "A notrack rule with loopback source address should end up in the raw_output chain",
 			"name": "Notrack rule #3",
 			"src": "zone3",
+			"target": "NOTRACK"
+		},
+		{
+			".description": "The subnets of a zone narrow its devices in both chains",
+			"name": "Notrack rule #4",
+			"src": "zone4",
+			"target": "NOTRACK"
+		},
+		{
+			".description": "A zone that only excludes devices has a jump in the raw_prerouting chain",
+			"name": "Notrack rule #5",
+			"src": "zone5",
+			"target": "NOTRACK"
+		},
+		{
+			".description": "A zone without the loopback device does not count as loopback",
+			"name": "Notrack rule #6",
+			"src": "zone6",
+			"dest": "zone1",
 			"target": "NOTRACK"
 		}
 	]
@@ -86,6 +122,15 @@ table inet fw4 {
 	define zone3_devices = {  }
 	define zone3_subnets = { 127.0.0.0/8, ::1 }
 
+	define zone4_devices = { "lo", "eth0" }
+	define zone4_subnets = { 10.0.0.0/8 }
+
+	define zone5_devices = {  }
+	define zone5_subnets = {  }
+
+	define zone6_devices = { "eth0" }
+	define zone6_subnets = { 127.0.0.0/8, 10.0.0.0/8 }
+
 
 	#
 	# User includes
@@ -108,6 +153,9 @@ table inet fw4 {
 		iifname "lo" jump input_zone2 comment "!fw4: Handle zone2 IPv4/IPv6 input traffic"
 		meta nfproto ipv4 ip saddr 127.0.0.0/8 jump input_zone3 comment "!fw4: Handle zone3 IPv4 input traffic"
 		meta nfproto ipv6 ip6 saddr ::1 jump input_zone3 comment "!fw4: Handle zone3 IPv6 input traffic"
+		meta nfproto ipv4 iifname { "lo", "eth0" } ip saddr 10.0.0.0/8 jump input_zone4 comment "!fw4: Handle zone4 IPv4 input traffic"
+		iifname != "wl*" jump input_zone5 comment "!fw4: Handle zone5 IPv4/IPv6 input traffic"
+		meta nfproto ipv4 iifname "eth0" ip saddr { 127.0.0.0/8, 10.0.0.0/8 } jump input_zone6 comment "!fw4: Handle zone6 IPv4 input traffic"
 	}
 
 	chain forward {
@@ -118,6 +166,9 @@ table inet fw4 {
 		iifname "lo" jump forward_zone2 comment "!fw4: Handle zone2 IPv4/IPv6 forward traffic"
 		meta nfproto ipv4 ip saddr 127.0.0.0/8 jump forward_zone3 comment "!fw4: Handle zone3 IPv4 forward traffic"
 		meta nfproto ipv6 ip6 saddr ::1 jump forward_zone3 comment "!fw4: Handle zone3 IPv6 forward traffic"
+		meta nfproto ipv4 iifname { "lo", "eth0" } ip saddr 10.0.0.0/8 jump forward_zone4 comment "!fw4: Handle zone4 IPv4 forward traffic"
+		iifname != "wl*" jump forward_zone5 comment "!fw4: Handle zone5 IPv4/IPv6 forward traffic"
+		meta nfproto ipv4 iifname "eth0" ip saddr { 127.0.0.0/8, 10.0.0.0/8 } jump forward_zone6 comment "!fw4: Handle zone6 IPv4 forward traffic"
 	}
 
 	chain output {
@@ -130,6 +181,9 @@ table inet fw4 {
 		oifname "lo" jump output_zone2 comment "!fw4: Handle zone2 IPv4/IPv6 output traffic"
 		meta nfproto ipv4 ip daddr 127.0.0.0/8 jump output_zone3 comment "!fw4: Handle zone3 IPv4 output traffic"
 		meta nfproto ipv6 ip6 daddr ::1 jump output_zone3 comment "!fw4: Handle zone3 IPv6 output traffic"
+		meta nfproto ipv4 oifname { "lo", "eth0" } ip daddr 10.0.0.0/8 jump output_zone4 comment "!fw4: Handle zone4 IPv4 output traffic"
+		oifname != "wl*" jump output_zone5 comment "!fw4: Handle zone5 IPv4/IPv6 output traffic"
+		meta nfproto ipv4 oifname "eth0" ip daddr { 127.0.0.0/8, 10.0.0.0/8 } jump output_zone6 comment "!fw4: Handle zone6 IPv4 output traffic"
 	}
 
 	chain prerouting {
@@ -203,6 +257,66 @@ table inet fw4 {
 		meta nfproto ipv6 ip6 daddr ::1 counter drop comment "!fw4: drop zone3 IPv6 traffic"
 	}
 
+	chain input_zone4 {
+		jump drop_from_zone4
+	}
+
+	chain output_zone4 {
+		jump drop_to_zone4
+	}
+
+	chain forward_zone4 {
+		jump drop_to_zone4
+	}
+
+	chain drop_from_zone4 {
+		meta nfproto ipv4 iifname { "lo", "eth0" } ip saddr 10.0.0.0/8 counter drop comment "!fw4: drop zone4 IPv4 traffic"
+	}
+
+	chain drop_to_zone4 {
+		meta nfproto ipv4 oifname { "lo", "eth0" } ip daddr 10.0.0.0/8 counter drop comment "!fw4: drop zone4 IPv4 traffic"
+	}
+
+	chain input_zone5 {
+		jump drop_from_zone5
+	}
+
+	chain output_zone5 {
+		jump drop_to_zone5
+	}
+
+	chain forward_zone5 {
+		jump drop_to_zone5
+	}
+
+	chain drop_from_zone5 {
+		iifname != "wl*" counter drop comment "!fw4: drop zone5 IPv4/IPv6 traffic"
+	}
+
+	chain drop_to_zone5 {
+		oifname != "wl*" counter drop comment "!fw4: drop zone5 IPv4/IPv6 traffic"
+	}
+
+	chain input_zone6 {
+		jump drop_from_zone6
+	}
+
+	chain output_zone6 {
+		jump drop_to_zone6
+	}
+
+	chain forward_zone6 {
+		jump drop_to_zone6
+	}
+
+	chain drop_from_zone6 {
+		meta nfproto ipv4 iifname "eth0" ip saddr { 127.0.0.0/8, 10.0.0.0/8 } counter drop comment "!fw4: drop zone6 IPv4 traffic"
+	}
+
+	chain drop_to_zone6 {
+		meta nfproto ipv4 oifname "eth0" ip daddr { 127.0.0.0/8, 10.0.0.0/8 } counter drop comment "!fw4: drop zone6 IPv4 traffic"
+	}
+
 
 	#
 	# NAT rules
@@ -224,13 +338,17 @@ table inet fw4 {
 	chain raw_prerouting {
 		type filter hook prerouting priority raw; policy accept;
 		iifname "eth0" jump notrack_zone1 comment "!fw4: Handle zone1 IPv4/IPv6 notrack traffic"
+		meta nfproto ipv4 iifname "eth0" ip saddr 10.0.0.0/8 jump notrack_zone4 comment "!fw4: Handle zone4 IPv4 notrack traffic"
+		iifname != "wl*" jump notrack_zone5 comment "!fw4: Handle zone5 IPv4/IPv6 notrack traffic"
+		meta nfproto ipv4 iifname "eth0" ip saddr { 127.0.0.0/8, 10.0.0.0/8 } jump notrack_zone6 comment "!fw4: Handle zone6 IPv4 notrack traffic"
 	}
 
 	chain raw_output {
 		type filter hook output priority raw; policy accept;
-		iifname "lo" jump notrack_zone2 comment "!fw4: Handle zone2 IPv4/IPv6 notrack traffic"
+		oifname "lo" jump notrack_zone2 comment "!fw4: Handle zone2 IPv4/IPv6 notrack traffic"
 		meta nfproto ipv4 ip saddr 127.0.0.0/8 jump notrack_zone3 comment "!fw4: Handle zone3 IPv4 notrack traffic"
 		meta nfproto ipv6 ip6 saddr ::1 jump notrack_zone3 comment "!fw4: Handle zone3 IPv6 notrack traffic"
+		meta nfproto ipv4 oifname "lo" ip saddr 10.0.0.0/8 jump notrack_zone4 comment "!fw4: Handle zone4 IPv4 notrack traffic"
 	}
 
 	chain notrack_zone1 {
@@ -246,6 +364,21 @@ table inet fw4 {
 	chain notrack_zone3 {
 		meta l4proto tcp counter notrack comment "!fw4: Notrack rule #3"
 		meta l4proto udp counter notrack comment "!fw4: Notrack rule #3"
+	}
+
+	chain notrack_zone4 {
+		meta nfproto ipv4 meta l4proto tcp counter notrack comment "!fw4: Notrack rule #4"
+		meta nfproto ipv4 meta l4proto udp counter notrack comment "!fw4: Notrack rule #4"
+	}
+
+	chain notrack_zone5 {
+		meta l4proto tcp counter notrack comment "!fw4: Notrack rule #5"
+		meta l4proto udp counter notrack comment "!fw4: Notrack rule #5"
+	}
+
+	chain notrack_zone6 {
+		meta nfproto ipv4 meta l4proto tcp fib daddr . mark oifname "eth0" counter notrack comment "!fw4: Notrack rule #6"
+		meta nfproto ipv4 meta l4proto udp fib daddr . mark oifname "eth0" counter notrack comment "!fw4: Notrack rule #6"
 	}
 
 
