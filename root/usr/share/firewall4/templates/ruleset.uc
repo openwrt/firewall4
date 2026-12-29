@@ -417,6 +417,9 @@ table inet fw4 {
 {%   endfor %}
 {%  endif %}
 {% endfor %}
+{% for (let rule in fw4.rules("raw_output")): %}
+		{%+ include("rule.uc", { fw4, zone: null, rule }) %}
+{% endfor %}
 {% fw4.includes('chain-append', 'raw_output') %}
 	}
 

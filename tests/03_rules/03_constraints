@@ -73,7 +73,7 @@ Testing various option constraints.
 -- Expect stderr --
 [!] Section @rule[0] (Helper rule #1) must specify a source zone for target 'helper'
 [!] Section @rule[1] (Helper rule #2) must specify option 'set_helper' for target 'helper'
-[!] Section @rule[2] (Notrack rule) must specify a source zone for target 'notrack'
+[!] Section @rule[2] (Notrack rule) must specify a source zone or only a destination for target 'notrack'
 [!] Section @rule[3] (DSCP target rule #1) must specify option 'set_dscp' for target 'dscp'
 [!] Section @rule[5] (Mark rule #1) must specify option 'set_mark' or 'set_xmark' for target 'mark'
 -- End --

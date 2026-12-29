@@ -1,5 +1,7 @@
-Testing the destination zone of notrack rules. They run ahead of the routing
-decision, so the rule looks up the device that a packet will leave through.
+Testing the zones of notrack rules. They run ahead of the routing decision, so
+the rule looks up the device that a packet will leave through. As for other
+targets, a rule with only a source is for traffic to the router and one with
+only a destination for traffic from it.
 
 -- Testcase --
 {%
@@ -163,6 +165,74 @@ decision, so the rule looks up the device that a packet will leave through.
 			"dest": "other",
 			"proto": "all",
 			"target": "NOTRACK"
+		},
+		{
+			"name": "To the router",
+			"src": "lan",
+			"proto": "udp",
+			"dest_port": "53",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To an address",
+			"src": "lan",
+			"proto": "all",
+			"dest_ip": "192.168.5.0/24",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To the router but an address",
+			"src": "lan",
+			"proto": "all",
+			"dest_ip": "!192.168.1.1",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "To a set of addresses",
+			"src": "lan",
+			"proto": "all",
+			"ipset": "servers",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "From the router",
+			"dest": "lan",
+			"proto": "udp",
+			"src_port": "53",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "From the router to several devices",
+			"dest": "mesh",
+			"proto": "all",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "From the router to any zone",
+			"dest": "*",
+			"proto": "udp",
+			"src_port": "123",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "Without a zone",
+			"proto": "udp",
+			"src_port": "53",
+			"target": "NOTRACK"
+		},
+		{
+			"name": "From any zone",
+			"src": "*",
+			"proto": "all",
+			"target": "NOTRACK"
+		}
+	],
+	"ipset": [
+		{
+			"name": "servers",
+			"family": "ipv4",
+			"match": "dest_ip",
+			"entry": [ "192.168.5.1" ]
 		}
 	]
 }
@@ -170,6 +240,8 @@ decision, so the rule looks up the device that a packet will leave through.
 
 -- Expect stderr --
 [!] Section @rule[5] (From loopback) cannot match a destination zone for the loopback device, skipping
+[!] Section @rule[15] (Without a zone) must specify a source zone or only a destination for target 'notrack'
+[!] Section @rule[16] (From any zone) must specify a source zone or only a destination for target 'notrack'
 -- End --
 
 -- Expect stdout --
@@ -177,6 +249,18 @@ table inet fw4
 flush table inet fw4
 
 table inet fw4 {
+	#
+	# Set definitions
+	#
+
+	set servers {
+		type ipv4_addr
+		elements = {
+			192.168.5.1,
+		}
+	}
+
+
 	#
 	# Defines
 	#
@@ -461,12 +545,20 @@ table inet fw4 {
 	chain raw_output {
 		type filter hook output priority raw; policy accept;
 		oifname "lo" jump notrack_loopback comment "!fw4: Handle loopback IPv4/IPv6 notrack traffic"
+		oifname "br-lan" udp sport 53 counter notrack comment "!fw4: From the router"
+		oifname "tun*" counter notrack comment "!fw4: From the router to several devices"
+		oifname "wg0" counter notrack comment "!fw4: From the router to several devices"
+		udp sport 123 counter notrack comment "!fw4: From the router to any zone"
 	}
 
 	chain notrack_lan {
 		meta nfproto ipv6 udp dport 51820 fib daddr . mark oifname "pppoe-wan" counter notrack comment "!fw4: Lan to wan"
 		meta nfproto ipv4 fib daddr type unicast ip daddr 10.9.0.0/16 counter notrack comment "!fw4: To subnets"
 		fib daddr type unicast fib daddr . mark oifname != "eth9" counter notrack comment "!fw4: To negated devices"
+		udp dport 53 fib daddr type { local, broadcast, anycast, multicast } counter notrack comment "!fw4: To the router"
+		ip daddr 192.168.5.0/24 counter notrack comment "!fw4: To an address"
+		ip daddr != 192.168.1.1 fib daddr type { local, broadcast, anycast, multicast } counter notrack comment "!fw4: To the router but an address"
+		meta nfproto ipv4 ip daddr @servers counter notrack comment "!fw4: To a set of addresses"
 	}
 
 	chain notrack_wan {
@@ -479,7 +571,7 @@ table inet fw4 {
 	}
 
 	chain notrack_loopback {
-		counter notrack comment "!fw4: Loopback only"
+		fib daddr type { local, broadcast, anycast, multicast } counter notrack comment "!fw4: Loopback only"
 	}
 
 

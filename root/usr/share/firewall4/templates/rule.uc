@@ -1,6 +1,6 @@
 {%
 	/* ahead of the routing decision, the device comes from a route lookup */
-	let lookup = (rule.target in [ "notrack", "helper" ]);
+	let lookup = (rule.src && rule.target in [ "notrack", "helper" ]);
 -%}
 {%+ if (rule.family && !rule.has_addrs): -%}
 	meta nfproto {{ fw4.nfproto(rule.family) }} {%+ endif -%}
@@ -74,6 +74,8 @@
 {%+ if (rule.dest_match && lookup): -%}
 	{%+ include("zone-match.uc", { fw4, egress: "fib", rule: rule.dest_match }) -%}
 {%+ endif -%}
+{%+ if (rule.to_router): -%}
+	fib daddr type { local, broadcast, anycast, multicast } {%+ endif -%}
 {%+ if (rule.limit): -%}
 	limit rate{% if (rule.limit.invert): %} over{% endif %} {{ rule.limit.rate }}/{{ rule.limit.unit }}
 	{%- if (rule.limit_burst): %} burst {{ rule.limit_burst }} packets{% endif %} {%+ endif -%}

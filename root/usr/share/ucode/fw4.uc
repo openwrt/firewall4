@@ -3224,8 +3224,12 @@ return {
 			return;
 		}
 
-		if (rule.target in ["helper", "notrack"] && (!rule.src || !rule.src.zone)) {
-			this.warn_section(data, `must specify a source zone for target '${rule.target}'`);
+		if (rule.target == "helper" && !rule.src?.zone) {
+			this.warn_section(data, "must specify a source zone for target 'helper'");
+			return;
+		}
+		else if (rule.target == "notrack" && !(rule.src ? rule.src.zone : rule.dest)) {
+			this.warn_section(data, "must specify a source zone or only a destination for target 'notrack'");
 			return;
 		}
 		else if (rule.target == "dscp" && !rule.set_dscp) {
@@ -3359,7 +3363,11 @@ return {
 			/* the zones that the rule has to match itself */
 			let match_src, match_dest;
 
-			if (r.target in [ "notrack", "helper" ]) {
+			if (r.target == "notrack" && !r.src) {
+				r.chain = "raw_output";
+				match_dest = r.dest.zone;
+			}
+			else if (r.target in [ "notrack", "helper" ]) {
 				r.chain = `${r.target}_${r.src.zone.name}`;
 				match_dest = r.dest?.zone;
 
@@ -3368,6 +3376,11 @@ return {
 					this.warn_section(data, "cannot match a destination zone for the loopback device, skipping");
 					return;
 				}
+
+				/* like an input rule, unless the addresses say where the traffic goes */
+				r.to_router = (r.target == "notrack" && !r.dest && !length(r.daddrs_pos) &&
+					!length(filter(r.daddrs_masked, a => !a.invert)) &&
+					!length(filter(r.setmatches, m => !m.invert && length(filter(m.fields, f => match(f, /daddr/))))));
 
 				r.src.zone.dflags[r.target] = true;
 			}
