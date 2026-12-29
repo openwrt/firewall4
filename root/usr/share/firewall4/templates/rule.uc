@@ -1,3 +1,7 @@
+{%
+	/* ahead of the routing decision, the device comes from a route lookup */
+	let lookup = (rule.src && rule.target in [ "notrack", "helper" ]);
+-%}
 {%+ if (rule.family && !rule.has_addrs): -%}
 	meta nfproto {{ fw4.nfproto(rule.family) }} {%+ endif -%}
 {%+ if (!rule.proto.any && !rule.has_ports && !rule.icmp_types && !rule.icmp_codes): -%}
@@ -9,8 +13,8 @@
 {%+ if (rule.src_match): -%}
 	{%+ include("zone-match.uc", { fw4, egress: false, rule: rule.src_match }) -%}
 {%+ endif -%}
-{%+ if (rule.dest_match): -%}
-	{%+ include("zone-match.uc", { fw4, egress: (rule.target in [ "notrack", "helper" ]) ? "fib" : true, rule: rule.dest_match }) -%}
+{%+ if (rule.dest_match && !lookup): -%}
+	{%+ include("zone-match.uc", { fw4, egress: true, rule: rule.dest_match }) -%}
 {%+ endif -%}
 {%+ if (rule.saddrs_pos): -%}
 	{{ fw4.ipproto(rule.family) }} saddr {{ fw4.set(rule.saddrs_pos) }} {%+ endif -%}
@@ -44,9 +48,6 @@
 	}} {%+ endif -%}
 {%+ if (rule.helper): -%}
 	ct helper{% if (rule.helper.invert): %} !={% endif %} {{ fw4.quote(rule.helper.name, true) }} {%+ endif -%}
-{%+ if (rule.limit): -%}
-	limit rate{% if (rule.limit.invert): %} over{% endif %} {{ rule.limit.rate }}/{{ rule.limit.unit }}
-	{%- if (rule.limit_burst): %} burst {{ rule.limit_burst }} packets{% endif %} {%+ endif -%}
 {%+ if (rule.start_date && rule.stop_date): -%}
 	meta time {{ fw4.datestamp(rule.start_date, rule.utc_time) }}-{{ fw4.datestamp(rule.stop_date, rule.utc_time) }} {%+
    elif (rule.start_date): -%}
@@ -70,6 +71,14 @@
 	{{ fw4.concat(set.fields) }}{{
 		set.invert ? ' !=' : ''
 	}} @{{ set.name }} {%+ endfor -%}
+{%+ if (rule.dest_match && lookup): -%}
+	{%+ include("zone-match.uc", { fw4, egress: "fib", rule: rule.dest_match }) -%}
+{%+ endif -%}
+{%+ if (rule.to_router): -%}
+	fib daddr type { local, broadcast, anycast, multicast } {%+ endif -%}
+{%+ if (rule.limit): -%}
+	limit rate{% if (rule.limit.invert): %} over{% endif %} {{ rule.limit.rate }}/{{ rule.limit.unit }}
+	{%- if (rule.limit_burst): %} burst {{ rule.limit_burst }} packets{% endif %} {%+ endif -%}
 {%+ if (rule.log && rule.log_limit): -%}
 	limit rate {{ rule.log_limit.rate }}/{{ rule.log_limit.unit }} log prefix {{ fw4.quote(rule.log, true) }}
 		{%+ include("rule.uc", { fw4, zone, rule: { ...rule, log: 0 } }) %}

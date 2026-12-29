@@ -1,6 +1,7 @@
 {%
-	/* ahead of the routing decision, look up the device a packet will leave through */
-	let dev = (egress == "fib") ? "fib daddr . mark oifname" : egress ? "oifname" : "iifname";
+	/* ahead of the routing decision, look up the device a packet will leave through;
+	   a locally generated one has no input device */
+	let dev = (egress == "fib") ? "fib daddr . mark oifname" : (egress || rule.local) ? "oifname" : "iifname";
 -%}
 {%+ if (egress == "fib" && !rule.devices_pos): -%}
 	fib daddr type unicast {%+ endif -%}

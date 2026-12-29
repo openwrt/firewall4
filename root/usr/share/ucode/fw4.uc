@@ -2433,6 +2433,17 @@ return {
 		return null_if_empty(filter(addrs, a => (this.is_loopback_addr(a) == invert)));
 	},
 
+	/* the part of a zone match for locally generated packets on the loopback device, or the rest of it */
+	split_loopback: function(rule, loopback) {
+		let devices_pos = this.filter_loopback_devs(rule.devices_pos, loopback);
+		let subnets_pos = rule.devices_pos ? rule.subnets_pos : this.filter_loopback_addrs(rule.subnets_pos, loopback);
+
+		if (rule.devices_pos ? !devices_pos : rule.subnets_pos ? !subnets_pos : loopback)
+			return null;
+
+		return { ...rule, devices_pos, subnets_pos, local: loopback };
+	},
+
 
 	input_policy: function(reject_as_drop) {
 		return (!reject_as_drop || this.state.defaults.input != 'reject') ? this.state.defaults.input : 'drop';
@@ -3213,8 +3224,12 @@ return {
 			return;
 		}
 
-		if (rule.target in ["helper", "notrack"] && (!rule.src || !rule.src.zone)) {
-			this.warn_section(data, `must specify a source zone for target '${rule.target}'`);
+		if (rule.target == "helper" && !rule.src?.zone) {
+			this.warn_section(data, "must specify a source zone for target 'helper'");
+			return;
+		}
+		else if (rule.target == "notrack" && !(rule.src ? rule.src.zone : rule.dest)) {
+			this.warn_section(data, "must specify a source zone or only a destination for target 'notrack'");
 			return;
 		}
 		else if (rule.target == "dscp" && !rule.set_dscp) {
@@ -3348,16 +3363,24 @@ return {
 			/* the zones that the rule has to match itself */
 			let match_src, match_dest;
 
-			if (r.target in [ "notrack", "helper" ]) {
+			if (r.target == "notrack" && !r.src) {
+				r.chain = "raw_output";
+				match_dest = r.dest.zone;
+			}
+			else if (r.target in [ "notrack", "helper" ]) {
 				r.chain = `${r.target}_${r.src.zone.name}`;
 				match_dest = r.dest?.zone;
 
 				/* the chain also serves the output hook then, where nft has no route lookup */
-				if (match_dest && length(filter(r.src.zone.match_rules, m =>
-				    this.filter_loopback_devs(m.devices_pos, true) || this.filter_loopback_addrs(m.subnets_pos, true)))) {
+				if (match_dest && length(filter(r.src.zone.match_rules, m => this.split_loopback(m, true)))) {
 					this.warn_section(data, "cannot match a destination zone for the loopback device, skipping");
 					return;
 				}
+
+				/* like an input rule, unless the addresses say where the traffic goes */
+				r.to_router = (r.target == "notrack" && !r.dest && !length(r.daddrs_pos) &&
+					!length(filter(r.daddrs_masked, a => !a.invert)) &&
+					!length(filter(r.setmatches, m => !m.invert && length(filter(m.fields, f => match(f, /daddr/))))));
 
 				r.src.zone.dflags[r.target] = true;
 			}
