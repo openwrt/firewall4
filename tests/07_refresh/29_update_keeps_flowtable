@@ -148,7 +148,7 @@ table inet fw4 {
 
 	flowtable ft {
 		hook ingress priority 0;
-		devices = { "eth0", "eth1", "wlan0", "wlan0.sta*" };
+		devices = { "br-lan", "eth0", "eth1", "wlan0", "wlan0.sta*" };
 		counter;
 		flags offload;
 	}

@@ -121,6 +121,6 @@ Linux version 6.18.55 (builder@host) (aarch64-openwrt-linux-musl-gcc) #0 SMP
 -- End --
 
 -- Expect stdout --
-[ "eth0", "eth9", "usb0", "usb1" ]
-[ "eth0" ]
+[ "br-lan", "eth0", "eth9", "usb0", "usb1" ]
+[ "br-lan", "eth0" ]
 -- End --

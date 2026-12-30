@@ -155,7 +155,7 @@ table inet fw4 {
 
 -- Expect stdout --
 add flowtable inet fw4 ft {
-	devices = { "phy0-ap1", "phy0-ap1.sta*" };
+	devices = { "br-lan", "phy0-ap1", "phy0-ap1.sta*" };
 	counter;
 }
 exit 0

@@ -86,5 +86,5 @@ INTERFACE=br-lan
 -- End --
 
 -- Expect stdout --
-[ "br-gu*", "eth0", "phy0-ap0", "phy0-ap0.sta*", "phy0-ap1", "phy0-ap1.sta*" ]
+[ "br-gu*", "br-lan", "eth0", "phy0-ap0", "phy0-ap0.sta*", "phy0-ap1", "phy0-ap1.sta*" ]
 -- End --

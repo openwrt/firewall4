@@ -96,28 +96,17 @@ null
 Linux version 6.18.55 (builder@host) (aarch64-openwrt-linux-musl-gcc) #0 SMP
 -- End --
 
--- File after/ubus/network.device~status.json --
-{}
--- End --
-
--- File after/fs/opendir~_sys_class_net_br-lan.json --
-[]
--- End --
-
--- File after/fs/opendir~_sys_class_net_eth1.json --
-[]
--- End --
-
--- File after/fs/open~_sys_class_net_eth1_uevent.txt --
-DEVTYPE=bridge
-INTERFACE=eth1
+-- File after/ubus/network.interface~dump.json --
+{
+	"interface": []
+}
 -- End --
 
 -- File fs/popen~_usr_sbin_nft_list_flowtable_inet_fw4_ft_2_dev_null.txt --
 table inet fw4 {
 	flowtable ft {
 		hook ingress priority filter
-		devices = { "eth0", "eth1" }
+		devices = { "br-lan", "eth0", "eth1" }
 		counter
 	}
 }

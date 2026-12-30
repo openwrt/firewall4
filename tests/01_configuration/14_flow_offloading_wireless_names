@@ -153,5 +153,5 @@ IFINDEX=9
 -- End --
 
 -- Expect stdout --
-[ "eth0", "eth1", "phy0-ap0", "phy0-ap0.sta*", "phy0-ap1", "phy0-ap1.sta*", "phy0-ap3", "phy0-ap3.*", "phy0-ap4", "phy0-ap4.*", "phy0-ap5", "phy0-ap5-iot", "phy0-ap5.sta*", "phy0-ap6", "phy0-ap6-cam", "phy0-ap6.sta*", "phy0-sta0", "pppoe-wan", "st5-*", "wlan-v10" ]
+[ "br-lan", "eth0", "eth1", "phy0-ap0", "phy0-ap0.sta*", "phy0-ap1", "phy0-ap1.sta*", "phy0-ap3", "phy0-ap3.*", "phy0-ap4", "phy0-ap4.*", "phy0-ap5", "phy0-ap5-iot", "phy0-ap5.sta*", "phy0-ap6", "phy0-ap6-cam", "phy0-ap6.sta*", "phy0-sta0", "pppoe-wan", "st5-*", "wlan-v10" ]
 -- End --

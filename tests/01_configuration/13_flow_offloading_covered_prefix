@@ -63,5 +63,5 @@ IFINDEX=9
 -- End --
 
 -- Expect stdout --
-[ "eth0", "eth1", "phy*", "pppoe-wan" ]
+[ "br-lan", "eth0", "eth1", "phy*", "pppoe-wan" ]
 -- End --

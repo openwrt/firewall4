@@ -99,7 +99,7 @@ Linux version 6.18.55 (builder@host) (aarch64-openwrt-linux-musl-gcc) #0 SMP
 table inet fw4 {
 	flowtable ft {
 		hook ingress priority filter
-		devices = { "eth0", "eth1" }
+		devices = { "br-lan", "eth0", "eth1" }
 		counter
 	}
 }
