@@ -28,6 +28,13 @@ Testing various option constraints.
 		},
 
 		{
+			".description": "A zone matching only IPv6 subnets is assumed to be an IPv6 only zone",
+			"name": "ipv6only",
+			"subnet": "fd00::/64",
+			"auto_helper": 0
+		},
+
+		{
 			".description": "A zone with conflicting family and subnet settings should be skipped",
 			"name": "afconflict",
 			"subnet": "10.0.0.0/8",
@@ -82,6 +89,17 @@ Testing various option constraints.
 			"proto": "tcp",
 			"ipset": "ipv4set",
 			"name": "Rule #4",
+			"target": "accept",
+			"family": "IPv6"
+		},
+
+		{
+			".description": "Multi-zone rules whose family conflicts with some zones should only skip the conflicting pairs",
+			"src": [ "ipv6only", "ipv4only" ],
+			"dest": [ "ipv6only", "ipv4only" ],
+			"proto": "tcp",
+			"dest_port": "22",
+			"name": "Rule #5",
 			"target": "accept",
 			"family": "IPv6"
 		}
@@ -150,10 +168,13 @@ Testing various option constraints.
 -- End --
 
 -- Expect stderr --
-[!] Section @zone[1] (afconflict) is restricted to IPv6 but referenced subnet list is IPv4 only, skipping
+[!] Section @zone[2] (afconflict) is restricted to IPv6 but referenced subnet list is IPv4 only, skipping
 [!] Section @rule[1] (Rule #2) is restricted to IPv6 but referenced source IP is IPv4 only, skipping
 [!] Section @rule[2] (Rule #3) is restricted to IPv6 but referenced source zone is IPv4 only, skipping
 [!] Section @rule[3] (Rule #4) is restricted to IPv6 but referenced set match is IPv4 only, skipping
+[!] Section @rule[4] (Rule #5) is restricted to IPv6 but referenced destination zone is IPv4 only, skipping 'ipv6only' -> 'ipv4only'
+[!] Section @rule[4] (Rule #5) is restricted to IPv6 but referenced source zone is IPv4 only, skipping 'ipv4only' -> 'ipv6only'
+[!] Section @rule[4] (Rule #5) is restricted to IPv6 but referenced source zone is IPv4 only, skipping 'ipv4only' -> 'ipv4only'
 [!] Section @redirect[0] (Redirect #1) references IPv4 only source zone but is restricted to IPv6 by rewrite IP, skipping
 [!] Section @nat[0] (NAT #1) is restricted to IPv6 but referenced source zone is IPv4 only, skipping
 [!] Section @nat[1] (NAT #2) is restricted to IPv4 but referenced source IP is IPv6 only, skipping
@@ -185,6 +206,9 @@ table inet fw4 {
 	define ipv4only_devices = {  }
 	define ipv4only_subnets = { 192.168.1.0/24 }
 
+	define ipv6only_devices = {  }
+	define ipv6only_subnets = { fd00::/64 }
+
 
 	#
 	# User includes
@@ -204,6 +228,7 @@ table inet fw4 {
 
 		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
 		meta nfproto ipv4 ip saddr 192.168.1.0/24 jump input_ipv4only comment "!fw4: Handle ipv4only IPv4 input traffic"
+		meta nfproto ipv6 ip6 saddr fd00::/64 jump input_ipv6only comment "!fw4: Handle ipv6only IPv6 input traffic"
 	}
 
 	chain forward {
@@ -211,6 +236,7 @@ table inet fw4 {
 
 		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
 		meta nfproto ipv4 ip saddr 192.168.1.0/24 jump forward_ipv4only comment "!fw4: Handle ipv4only IPv4 forward traffic"
+		meta nfproto ipv6 ip6 saddr fd00::/64 jump forward_ipv6only comment "!fw4: Handle ipv6only IPv6 forward traffic"
 	}
 
 	chain output {
@@ -220,6 +246,7 @@ table inet fw4 {
 
 		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
 		meta nfproto ipv4 ip daddr 192.168.1.0/24 jump output_ipv4only comment "!fw4: Handle ipv4only IPv4 output traffic"
+		meta nfproto ipv6 ip6 daddr fd00::/64 jump output_ipv6only comment "!fw4: Handle ipv6only IPv6 output traffic"
 	}
 
 	chain prerouting {
@@ -252,6 +279,31 @@ table inet fw4 {
 
 	chain drop_to_ipv4only {
 		meta nfproto ipv4 ip daddr 192.168.1.0/24 counter drop comment "!fw4: drop ipv4only IPv4 traffic"
+	}
+
+	chain input_ipv6only {
+		jump drop_from_ipv6only
+	}
+
+	chain output_ipv6only {
+		jump drop_to_ipv6only
+	}
+
+	chain forward_ipv6only {
+		meta nfproto ipv6 tcp dport 22 counter jump accept_to_ipv6only comment "!fw4: Rule #5"
+		jump drop_to_ipv6only
+	}
+
+	chain accept_to_ipv6only {
+		meta nfproto ipv6 ip6 daddr fd00::/64 counter accept comment "!fw4: accept ipv6only IPv6 traffic"
+	}
+
+	chain drop_from_ipv6only {
+		meta nfproto ipv6 ip6 saddr fd00::/64 counter drop comment "!fw4: drop ipv6only IPv6 traffic"
+	}
+
+	chain drop_to_ipv6only {
+		meta nfproto ipv6 ip6 daddr fd00::/64 counter drop comment "!fw4: drop ipv6only IPv6 traffic"
 	}
 
 

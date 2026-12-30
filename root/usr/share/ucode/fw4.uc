@@ -3153,8 +3153,8 @@ return {
 			_name: [ "string", null, DEPRECATED ],
 			family: [ "family" ],
 
-			src: [ "zone_ref" ],
-			dest: [ "zone_ref" ],
+			src: [ "zone_ref", null, PARSE_LIST ],
+			dest: [ "zone_ref", null, PARSE_LIST ],
 
 			device: [ "device", null, NO_INVERT ],
 			direction: [ "direction" ],
@@ -3213,7 +3213,16 @@ return {
 			return;
 		}
 
-		if (rule.target in ["helper", "notrack"] && (!rule.src || !rule.src.zone)) {
+		if ((data.src != null && !rule.src) || (data.dest != null && !rule.dest)) {
+			this.warn_section(data, "must not specify an empty source or destination zone");
+			return;
+		}
+		else if ((length(rule.src) > 1 && length(filter(rule.src, z => z.any))) ||
+		    (length(rule.dest) > 1 && length(filter(rule.dest, z => z.any)))) {
+			this.warn_section(data, "must not combine '*' with other zones");
+			return;
+		}
+		else if (rule.target in ["helper", "notrack"] && (!rule.src || rule.src[0].any)) {
 			this.warn_section(data, `must specify a source zone for target '${rule.target}'`);
 			return;
 		}
@@ -3445,18 +3454,24 @@ return {
 			}
 		};
 
-		for (let proto in rule.proto) {
-			let sip, dip, sports, dports, itypes4, itypes6;
-			let family = rule.family;
+		let multi_zone = length(rule.src) > 1 || length(rule.dest) > 1;
 
+		rule.proto = filter(rule.proto, proto => {
 			/* a port set cannot match a protocol without ports; skip the protocol
 			   instead of emitting an invalid rule */
 			let inapplicable = filter(ipsets, e => (('inet_service' in e.set.types) && proto.name != 'tcp' && proto.name != 'udp'));
 
 			if (length(inapplicable)) {
 				this.warn_section(data, `references set '${inapplicable[0].set.name}' with port match which does not apply to protocol '${proto.name}', skipping this protocol`);
-				continue;
+				return false;
 			}
+
+			return true;
+		});
+
+		let add_rules = (rule, proto) => {
+			let sip, dip, sports, dports, itypes4, itypes6;
+			let family = rule.family;
 
 			switch (proto.name) {
 			case "icmp":
@@ -3490,8 +3505,11 @@ return {
 			]);
 
 			if (type(family) == "string") {
-				this.warn_section(data, `${family}, skipping`);
-				continue;
+				let pair = multi_zone
+					? ` '${join("' -> '", filter([ rule.src?.zone?.name ?? (rule.src?.any ? "*" : null), rule.dest?.zone?.name ?? (rule.dest?.any ? "*" : null) ], x => x))}'`
+					: "";
+				this.warn_section(data, `${family}, skipping${pair}`);
+				return;
 			}
 
 			let has_ipv4_specifics = (length(sip[0]) || length(dip[0]) || length(itypes4) || rule.dscp !== null);
@@ -3544,7 +3562,12 @@ return {
 					}
 				}
 			}
-		}
+		};
+
+		for (let src in (rule.src ?? [ null ]))
+			for (let dest in (rule.dest ?? [ null ]))
+				for (let proto in rule.proto)
+					add_rules({ ...rule, src: src, dest: dest }, proto);
 	},
 
 	parse_redirect: function(data) {
