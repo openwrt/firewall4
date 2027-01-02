@@ -23,7 +23,7 @@ range of month days in a rule and "*" as the reflection zone of a redirect.
 	"defaults": [
 		{
 			"input": "ACEPT",
-			"syn_flood": "enabled"
+			"synflood_protect": "enabled"
 		}
 	],
 	"zone": [
